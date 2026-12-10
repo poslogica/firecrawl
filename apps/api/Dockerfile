@@ -1,6 +1,11 @@
 # syntax=docker/dockerfile:1
-# Debian 13 (trixie) base, digest-pinned: fewer and newer OS packages than bookworm.
-FROM node:22-trixie-slim@sha256:b26b04c123d9ff8ab646ceb18b9d75a1173acf64b9a401094b906d27b29338d4 AS base
+# Debian 13 (trixie) bases, all built locally by basewarden from our forks:
+#   NODE_BASE     basewarden-node-22:basewarden   (Debian's Node 22, trixie-slim)
+#   DEBIAN_BASE   basewarden-debian:basewarden    (poslogica/debuerreotype)
+# A consumer can point them elsewhere; the defaults are ours.
+ARG NODE_BASE=basewarden-node-22:basewarden
+ARG DEBIAN_BASE=basewarden-debian:basewarden
+FROM ${NODE_BASE} AS base
 
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
@@ -8,8 +13,15 @@ ENV CI=true
 
 RUN corepack enable && corepack prepare pnpm@11.20.0 --activate
 
-# Build Go shared library
-FROM golang:1.27-trixie@sha256:433790e515d27dc6003e847e644cc0af956985cf315c1c58a3b73ee2dd305183 AS go-build
+# Build Go shared library. Debian's Go is 1.24 and the module asks for 1.25, so
+# GOTOOLCHAIN=auto lets the go command fetch the 1.25 toolchain (checksummed);
+# ca-certificates is needed for that fetch, and build-essential for cgo (the
+# library imports "C", and Debian's golang-go alone disables cgo without gcc).
+FROM ${DEBIAN_BASE} AS go-build
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential ca-certificates golang-go \
+ && rm -rf /var/lib/apt/lists/*
+ENV GOTOOLCHAIN=auto
 WORKDIR /app
 COPY sharedLibs/go-html-to-md ./sharedLibs/go-html-to-md
 
@@ -88,10 +100,11 @@ RUN apt-get update && apt-get install -y curl && \
     dpkg-query -s liblzma5 > /out/status.d/liblzma5 && \
     printf '%s\n' 'PRETTY_NAME="Debian GNU/Linux 13 (trixie) (distroless)"' 'NAME="Debian GNU/Linux"' 'ID=debian' 'VERSION_ID="13"' 'VERSION="13 (trixie)"' 'VERSION_CODENAME=trixie' 'HOME_URL="https://github.com/GoogleContainerTools/distroless"' > /out/os-release
 
-# Runtime stage: distroless Node (no shell, package manager or userland tools).
-# Minions runs `node dist/src/index.js`; the harness entrypoint needs Docker and
-# is not supported in this image.
-FROM gcr.io/distroless/nodejs22-debian13:nonroot@sha256:5ef534d3db0ac0c43bee379af4ae49cfbfc0ef38a46c94c52d87c68f32f34d8a AS runtime
+# Runtime stage: our Node 22 base (Debian trixie). Upstream used Google's
+# distroless Node here; this is the local equivalent with the same entrypoint
+# contract (node runs the scripts the compose services pass as `command`), as
+# the repo's own comments require the harness entrypoint (Docker) to be absent.
+FROM ${NODE_BASE} AS runtime
 
 EXPOSE 8080
 WORKDIR /app
@@ -100,26 +113,22 @@ ENV FIRECRAWL_BUILD_SHA=$GIT_SHA
 
 COPY --from=fdb /out/lib/ /usr/lib/
 COPY --from=fdb /out/status.d/ /var/lib/dpkg/status.d/
-# Distroless's os-release omits VERSION_CODENAME and names itself "Distroless", which
-# stops scanners from matching Debian advisories (a false "0 CVEs"). This is the
-# accurate identification of the trixie packages the image contains.
-COPY --from=fdb /out/os-release /etc/os-release
-COPY --from=fdb /out/os-release /usr/lib/os-release
+# Keep the base's own os-release (Debian trixie), which scanners match.
 
 # Copy built application
-COPY --from=build --chown=65532:65532 /app/node_modules ./node_modules
-COPY --from=build --chown=65532:65532 /app/dist ./dist
-COPY --from=build --chown=65532:65532 /app/native ./native
-COPY --from=build --chown=65532:65532 /app/BUILD_SHA ./BUILD_SHA
-COPY --from=build --chown=65532:65532 /app/openapi.json ./openapi.json
-COPY --from=build --chown=65532:65532 /app/openapi-v0.json ./openapi-v0.json
+COPY --from=build --chown=1000:1000 /app/node_modules ./node_modules
+COPY --from=build --chown=1000:1000 /app/dist ./dist
+COPY --from=build --chown=1000:1000 /app/native ./native
+COPY --from=build --chown=1000:1000 /app/BUILD_SHA ./BUILD_SHA
+COPY --from=build --chown=1000:1000 /app/openapi.json ./openapi.json
+COPY --from=build --chown=1000:1000 /app/openapi-v0.json ./openapi-v0.json
 
 # Copy Go shared library
-COPY --from=go-build --chown=65532:65532 /app/sharedLibs/go-html-to-md/libhtml-to-markdown.so ./sharedLibs/go-html-to-md/
+COPY --from=go-build --chown=1000:1000 /app/sharedLibs/go-html-to-md/libhtml-to-markdown.so ./sharedLibs/go-html-to-md/
 
-RUN ["/nodejs/bin/node", "-e", "const fs = require('fs'); for (const p of ['dist/src/index.js', 'dist/src/controllers/v0/crawl-status.js', 'BUILD_SHA']) { if (!fs.statSync(p).size) throw new Error(p + ' missing or empty'); }"]
+RUN ["/usr/local/bin/node", "-e", "const fs = require('fs'); for (const p of ['dist/src/index.js', 'dist/src/controllers/v0/crawl-status.js', 'BUILD_SHA']) { if (!fs.statSync(p).size) throw new Error(p + ' missing or empty'); }"]
 
-USER 65532:65532
+USER node
 
-ENTRYPOINT ["/nodejs/bin/node"]
+ENTRYPOINT ["/usr/local/bin/node"]
 CMD ["dist/src/index.js"]
