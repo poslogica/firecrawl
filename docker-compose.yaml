@@ -90,7 +90,11 @@ services:
     # comment out the build: statement and uncomment the image: statement
     # image: ghcr.io/firecrawl/playwright-service:latest
     image: firecrawl-playwright:local
-    build: apps/playwright-service-ts
+    build:
+      context: apps/playwright-service-ts
+      dockerfile: Dockerfile
+      args:
+        OS_PATCH_WEEK: ${OS_PATCH_WEEK:-unset}
     environment:
       PORT: 3000
       PROXY_SERVER: ${PROXY_SERVER}
@@ -120,6 +124,12 @@ services:
       - /tmp/.cache:noexec,nosuid,size=1g
 
   api:
+    image: firecrawl-api:local
+    build:
+      context: apps/api
+      dockerfile: Dockerfile
+      args:
+        OS_PATCH_WEEK: ${OS_PATCH_WEEK:-unset}
     <<: *common-service
     environment:
       <<: *common-env
@@ -140,6 +150,7 @@ services:
     memswap_limit: 2G
 
   worker:
+    image: firecrawl-api:local
     <<: *common-service
     environment:
       <<: *common-env
@@ -154,6 +165,7 @@ services:
     memswap_limit: 3G
 
   extract-worker:
+    image: firecrawl-api:local
     <<: *common-service
     environment:
       <<: *common-env
@@ -165,6 +177,7 @@ services:
 
   # Scrape workers. Runs nuq-fdb-worker instead when NUQ_BACKEND=fdb.
   nuq-worker:
+    image: firecrawl-api:local
     <<: *common-service
     environment:
       <<: *common-env
@@ -182,6 +195,7 @@ services:
   # The prefetch and reconciler workers are only used by the Postgres queue
   # backend; they idle harmlessly when NUQ_BACKEND=fdb.
   nuq-prefetch-worker:
+    image: firecrawl-api:local
     <<: *common-service
     environment:
       <<: *common-env
@@ -193,6 +207,7 @@ services:
     memswap_limit: 512M
 
   nuq-reconciler:
+    image: firecrawl-api:local
     <<: *common-service
     environment:
       <<: *common-env
@@ -217,7 +232,14 @@ services:
 
   redis:
     # Built from poslogica/redis (basewarden/7.4), basewarden-redis:local
-    image: basewarden-redis:local
+    image: basewarden-redis:basewarden
+    build:
+      context: ../redis
+      dockerfile: Dockerfile.sonicsort
+      args:
+        OS_PATCH_WEEK: ${OS_PATCH_WEEK:-unset}
+        COMMIT_ID: ${REDIS_COMMIT_ID:-unknown}
+        ALPINE_BASE: basewarden-alpine:basewarden
     restart: unless-stopped
 
     networks:
@@ -251,7 +273,11 @@ services:
 
   nuq-postgres:
     # Built from poslogica/postgres fork with pg_cron
-    build: apps/nuq-postgres
+    build:
+      context: apps/nuq-postgres
+      dockerfile: Dockerfile
+      args:
+        OS_PATCH_WEEK: ${OS_PATCH_WEEK:-unset}
     image: firecrawl-nuq-postgres:local
     restart: unless-stopped
     environment:
