@@ -8,6 +8,7 @@
     }
   },
   "uses": {
+    "node-22": {},
     "redis": {
       "Services": {
         "compose": ["redis"]
@@ -15,7 +16,7 @@
     }
   },
   "baseArgs": {
-    "PG_BASE": "basewarden-postgres:local"
+    "PG_BASE": "basewarden-postgres:basewarden"
   },
   "images": [
     {

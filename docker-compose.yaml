@@ -3,7 +3,7 @@ name: firecrawl
 x-common-service: &common-service
   # NOTE: If you don't want to build the service locally, comment out the
   # build: statement and change image: to ghcr.io/firecrawl/firecrawl
-  image: firecrawl-api
+  image: firecrawl-api:local
   build: apps/api
 
   # The api image is distroless (no shell), so each process runs as its own
@@ -89,6 +89,7 @@ services:
     # NOTE: If you don't want to build the service locally,
     # comment out the build: statement and uncomment the image: statement
     # image: ghcr.io/firecrawl/playwright-service:latest
+    image: firecrawl-playwright:local
     build: apps/playwright-service-ts
     environment:
       PORT: 3000
