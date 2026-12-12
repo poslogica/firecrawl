@@ -253,7 +253,13 @@ services:
         compress: "true"
 
   rabbitmq:
-    image: rabbitmq:3-management
+    image: basewarden-rabbitmq:basewarden
+    build:
+      context: ../rabbitmq/4.4/ubuntu
+      dockerfile: Dockerfile
+      args:
+        OS_PATCH_WEEK: ${OS_PATCH_WEEK:-unset}
+        COMMIT_ID: ${RABBITMQ_COMMIT_ID:-unknown}
     restart: unless-stopped
     networks:
       - backend
@@ -296,8 +302,33 @@ services:
   # FoundationDB queue backend (experimental). Enable by setting
   # NUQ_BACKEND=fdb; the api container reads the shared cluster file from the
   # fdb-cluster-file volume. Replaces nuq-postgres once stable.
+  # fdbserver opens a large libaio context at startup and exits with
+  # "Disk i/o operation failed" (trace: IOSetupError, EAGAIN) when the Docker
+  # VM's fs.aio-max-nr is spent; on this machine another service (redpanda)
+  # holds ~65,530 of the default 65,536 events, so FDB cannot start at all.
+  # Raise the VM's cap first. It is not namespaced, hence a privileged one-shot.
+  fdb-aio-tune:
+    image: basewarden-foundationdb:basewarden
+    privileged: true
+    pid: host
+    entrypoint: ["/bin/bash", "-c"]
+    command: ["echo 1048576 > /proc/sys/fs/aio-max-nr"]
+    network_mode: none
+    restart: "no"
+
   foundationdb:
-    image: foundationdb/foundationdb:7.3.63
+    image: basewarden-foundationdb:basewarden
+    depends_on:
+      fdb-aio-tune:
+        condition: service_completed_successfully
+    build:
+      context: ../foundationdb/packaging/docker
+      dockerfile: Dockerfile
+      target: foundationdb
+      args:
+        OS_PATCH_WEEK: ${OS_PATCH_WEEK:-unset}
+        COMMIT_ID: ${FOUNDATIONDB_COMMIT_ID:-unknown}
+        FDB_VERSION: "7.3.63"
     restart: unless-stopped
     environment:
       FDB_NETWORKING_MODE: container
@@ -316,7 +347,7 @@ services:
 
   # one-shot: creates the database on first boot (no-op afterwards)
   foundationdb-init:
-    image: foundationdb/foundationdb:7.3.63
+    image: basewarden-foundationdb:basewarden
     depends_on:
       - foundationdb
     entrypoint:
