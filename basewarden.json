@@ -13,6 +13,16 @@
       "Services": {
         "compose": ["redis"]
       }
+    },
+    "foundationdb": {
+      "Services": {
+        "compose": ["foundationdb", "foundationdb-init", "fdb-aio-tune"]
+      }
+    },
+    "rabbitmq": {
+      "Services": {
+        "compose": ["rabbitmq"]
+      }
     }
   },
   "baseArgs": {
