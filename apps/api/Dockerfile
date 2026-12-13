@@ -119,6 +119,8 @@ COPY --from=build --chown=1000:1000 /app/node_modules ./node_modules
 COPY --from=build --chown=1000:1000 /app/dist ./dist
 COPY --from=build --chown=1000:1000 /app/native ./native
 COPY --from=build --chown=1000:1000 /app/BUILD_SHA ./BUILD_SHA
+COPY --from=build --chown=1000:1000 /app/openapi.json ./openapi.json
+COPY --from=build --chown=1000:1000 /app/openapi-v0.json ./openapi-v0.json
 
 # Copy Go shared library
 COPY --from=go-build --chown=1000:1000 /app/sharedLibs/go-html-to-md/libhtml-to-markdown.so ./sharedLibs/go-html-to-md/
