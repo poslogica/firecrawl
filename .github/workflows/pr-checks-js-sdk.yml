@@ -28,7 +28,7 @@ jobs:
       run:
         working-directory: apps/js-sdk/firecrawl
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v4
         with:
