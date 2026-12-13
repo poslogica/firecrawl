@@ -150,7 +150,7 @@ export async function runNuqWorker(options: {
     const job = await options.queue.getJobToProcess();
 
     if (job === null) {
-      _logger.info("No jobs to process", { module: "nuq/metrics" });
+      _logger.debug("No jobs to process", { module: "nuq/metrics" });
       await new Promise<void>(resolve => {
         setTimeout(resolve, noJobTimeout);
       });

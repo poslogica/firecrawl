@@ -65,7 +65,7 @@ const crawlFinishWorker = async () => {
     const job = await crawlFinishedQueue.getJobToProcess();
 
     if (job === null) {
-      __logger.info("No jobs to process", { module: "nuq/metrics" });
+      __logger.debug("No jobs to process", { module: "nuq/metrics" });
       await new Promise<void>(resolve => {
         setTimeout(resolve, noJobTimeout);
       });

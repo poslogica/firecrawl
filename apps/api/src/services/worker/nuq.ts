@@ -712,7 +712,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
         setSpanAttributes(span, {
           "nuq.duration_ms": duration,
         });
-        _logger.info("nuqGetJob metrics", {
+        _logger.debug("nuqGetJob metrics", {
           module: "nuq/metrics",
           method: "nuqGetJob",
           duration,
@@ -739,7 +739,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
         )
       ).rows.map(row => this.rowToJob(row));
     } finally {
-      _logger.info("nuqGetJobs metrics", {
+      _logger.debug("nuqGetJobs metrics", {
         module: "nuq/metrics",
         method: "nuqGetJobs",
         duration: Date.now() - start,
@@ -765,7 +765,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
         )
       ).rows.map(row => this.rowToJob(row, true));
     } finally {
-      _logger.info("nuqGetJobsFromBacklog metrics", {
+      _logger.debug("nuqGetJobsFromBacklog metrics", {
         module: "nuq/metrics",
         method: "nuqGetJobsFromBacklog",
         duration: Date.now() - start,
@@ -792,7 +792,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
         )
       ).rows.map(row => this.rowToJob(row));
     } finally {
-      _logger.info("nuqGetJobsWithStatus metrics", {
+      _logger.debug("nuqGetJobsWithStatus metrics", {
         module: "nuq/metrics",
         method: "nuqGetJobsWithStatus",
         duration: Date.now() - start,
@@ -820,7 +820,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
         )
       ).rows.map(row => this.rowToJob(row));
     } finally {
-      _logger.info("nuqGetJobsWithStatuses metrics", {
+      _logger.debug("nuqGetJobsWithStatuses metrics", {
         module: "nuq/metrics",
         method: "nuqGetJobsWithStatuses",
         duration: Date.now() - start,
@@ -891,7 +891,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
       }
       return stats;
     } finally {
-      _logger.info("nuqGetGroupNumericStats metrics", {
+      _logger.debug("nuqGetGroupNumericStats metrics", {
         module: "nuq/metrics",
         method: "nuqGetGroupNumericStats",
         duration: Date.now() - start,
@@ -911,7 +911,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
         )
       ).rows.map(row => row.owner_id);
     } finally {
-      _logger.info("nuqGetBackloggedOwnerIDs metrics", {
+      _logger.debug("nuqGetBackloggedOwnerIDs metrics", {
         module: "nuq/metrics",
         method: "nuqGetBackloggedOwnerIDs",
         duration: Date.now() - start,
@@ -932,7 +932,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
         )
       ).rows.map(row => row.id);
     } finally {
-      _logger.info("nuqGetBackloggedJobIDsOfOwner metrics", {
+      _logger.debug("nuqGetBackloggedJobIDsOfOwner metrics", {
         module: "nuq/metrics",
         method: "nuqGetBackloggedJobIDsOfOwner",
         duration: Date.now() - start,
@@ -965,7 +965,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
         )
       ).rows.map(row => this.rowToJob(row));
     } finally {
-      _logger.info("nuqGetGroupJobs metrics", {
+      _logger.debug("nuqGetGroupJobs metrics", {
         module: "nuq/metrics",
         method: "nuqGetGroupJobs",
         duration: Date.now() - start,
@@ -989,7 +989,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
         ).rowCount !== 0
       );
     } finally {
-      _logger.info("nuqRemoveJob metrics", {
+      _logger.debug("nuqRemoveJob metrics", {
         module: "nuq/metrics",
         method: "nuqRemoveJob",
         duration: Date.now() - start,
@@ -1017,7 +1017,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
         ).rowCount ?? 0
       );
     } finally {
-      _logger.info("nuqRemoveJobs metrics", {
+      _logger.debug("nuqRemoveJobs metrics", {
         module: "nuq/metrics",
         method: "nuqRemoveJobs",
         duration: Date.now() - start,
@@ -1542,7 +1542,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
 
       return jobs.length;
     } finally {
-      _logger.info("nuqPrefetchJobs metrics", {
+      _logger.debug("nuqPrefetchJobs metrics", {
         module: "nuq/metrics",
         method: "nuqPrefetchJobs",
         duration: Date.now() - start,
@@ -1665,7 +1665,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
       ).rows[0];
       return row?.lock ?? null;
     } finally {
-      _logger.info("nuqReclaimLock metrics", {
+      _logger.debug("nuqReclaimLock metrics", {
         module: "nuq/metrics",
         method: "nuqReclaimLock",
         duration: Date.now() - start,
@@ -1690,7 +1690,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
         ).rowCount !== 0
       );
     } finally {
-      _logger.info("nuqRenewLock metrics", {
+      _logger.debug("nuqRenewLock metrics", {
         module: "nuq/metrics",
         method: "nuqRenewLock",
         duration: Date.now() - start,
@@ -1746,7 +1746,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
         setSpanAttributes(span, {
           "nuq.duration_ms": duration,
         });
-        _logger.info("nuqJobFinish metrics", {
+        _logger.debug("nuqJobFinish metrics", {
           module: "nuq/metrics",
           method: "nuqJobFinish",
           duration,
@@ -1804,7 +1804,7 @@ class NuQ<JobData = JsonValue, JobReturnValue = JsonValue> {
         setSpanAttributes(span, {
           "nuq.duration_ms": duration,
         });
-        _logger.info("nuqJobFail metrics", {
+        _logger.debug("nuqJobFail metrics", {
           module: "nuq/metrics",
           method: "nuqJobFail",
           duration,
@@ -1970,7 +1970,7 @@ class NuQJobGroup {
         setSpanAttributes(span, {
           "nuq.duration_ms": duration,
         });
-        _logger.info("nuqAddGroup metrics", {
+        _logger.debug("nuqAddGroup metrics", {
           module: "nuq/metrics",
           method: "nuqAddGroup",
           duration,
@@ -2012,7 +2012,7 @@ class NuQJobGroup {
         setSpanAttributes(span, {
           "nuq.duration_ms": duration,
         });
-        _logger.info("nuqGetGroup metrics", {
+        _logger.debug("nuqGetGroup metrics", {
           module: "nuq/metrics",
           method: "nuqGetGroup",
           duration,
@@ -2051,7 +2051,7 @@ class NuQJobGroup {
         setSpanAttributes(span, {
           "nuq.duration_ms": duration,
         });
-        _logger.info("nuqGetGroup metrics", {
+        _logger.debug("nuqGetGroup metrics", {
           module: "nuq/metrics",
           method: "nuqGetGroupByOwner",
           duration,

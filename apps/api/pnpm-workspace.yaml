@@ -138,3 +138,6 @@ allowBuilds:
   protobufjs: true
   utf-8-validate: true
   wordpos: true
+  # Scarf is a telemetry shim pulled in by swagger-ui-express; the fork does
+  # not run analytics postinstall scripts.
+  '@scarf/scarf': false
