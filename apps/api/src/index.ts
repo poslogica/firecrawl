@@ -14,7 +14,6 @@ import type {
 import express from "express";
 import bodyParser from "body-parser";
 import cors from "cors";
-import swaggerUi from "swagger-ui-express";
 import { createBullBoard } from "@bull-board/api";
 import { BullMQAdapter } from "@bull-board/api/bullMQAdapter";
 import { ExpressAdapter } from "@bull-board/express";
@@ -44,7 +43,6 @@ import { service } from "./service";
 import { installedService, runProcessStop } from "./service/service";
 import { initializeApiStartupDependencies } from "./lib/api-startup";
 import responseTime from "response-time";
-import { getOpenApiSpecForRequest } from "./lib/openapi";
 import { notFoundHandler } from "./lib/not-found";
 import { startRole } from "./main";
 
@@ -176,25 +174,6 @@ app.get("/", (_, res) => {
     documentation_url: "https://docs.firecrawl.dev",
   });
 });
-
-app.get("/openapi.json", (req, res) => {
-  res.json(getOpenApiSpecForRequest("openapi.json", "/v1", req));
-});
-
-app.get("/openapi-v0.json", (req, res) => {
-  res.json(getOpenApiSpecForRequest("openapi-v0.json", "/v0", req));
-});
-
-app.use(
-  "/api-docs",
-  swaggerUi.serve,
-  swaggerUi.setup(undefined, {
-    swaggerOptions: {
-      url: "/openapi.json",
-    },
-    customSiteTitle: "Firecrawl API Documentation",
-  }),
-);
 
 app.get("/e2e-test", (_, res) => {
   res.status(200).send("OK");
