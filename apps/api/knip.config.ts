@@ -14,6 +14,8 @@ const config: KnipConfig = {
   },
   ignore: [
     "native/**",
+    "src/harness.ts",
+    "src/lib/openapi.ts",
     "src/scraper/scrapeURL/engines/fire-engine/branding-script/**",
   ],
   ignoreDependencies: ["undici-types", "stripe"],

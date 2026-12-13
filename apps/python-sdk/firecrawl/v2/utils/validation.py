@@ -3,7 +3,7 @@ Shared validation functions for Firecrawl v2 API.
 """
 
 from typing import Optional, Dict, Any, List
-from ..types import ScrapeOptions, ScrapeFormats
+from ..types import ScrapeOptions, ScrapeFormats, VideoFormat
 
 
 def _convert_format_string(format_str: str) -> str:
@@ -388,6 +388,8 @@ def _validate_json_format(format_obj: Any) -> Dict[str, Any]:
     # schema is recommended; if provided, normalize Pydantic forms
     schema = format_obj.get('schema')
     normalized = dict(format_obj)
+    if "check_prompt_injection" in normalized:
+        normalized["checkPromptInjection"] = normalized.pop("check_prompt_injection")
     if schema is not None:
         normalized_schema = _normalize_schema(schema)
         if normalized_schema is not None:
@@ -464,6 +466,18 @@ def _validate_query_format(format_obj: Any) -> Dict[str, Any]:
     return format_obj
 
 
+def _normalize_video_format(format_obj: Dict[str, Any]) -> Dict[str, Any]:
+    """Prepare a video format object, sending a validated max_resolution as maxResolution."""
+    max_resolution = format_obj.get("max_resolution", format_obj.get("maxResolution"))
+    normalized = {
+        k: v for k, v in format_obj.items() if k not in ("max_resolution", "maxResolution")
+    }
+    normalized["type"] = "video"
+    if max_resolution is not None:
+        normalized["maxResolution"] = VideoFormat(max_resolution=max_resolution).max_resolution
+    return normalized
+
+
 def _validate_question_format(format_obj: Any) -> Dict[str, Any]:
     """Validate and prepare question format object."""
     if not isinstance(format_obj, dict):
@@ -535,7 +549,6 @@ def prepare_scrape_options(options: Optional[ScrapeOptions]) -> Optional[Dict[st
     default_values = {
         "only_main_content": True,
         "mobile": False,
-        "skip_tls_verification": True,
         "remove_base64_images": True,
         "fast_mode": False,
         "block_ads": True,
@@ -568,6 +581,7 @@ def prepare_scrape_options(options: Optional[ScrapeOptions]) -> Optional[Dict[st
         "max_age": "maxAge",
         "min_age": "minAge",
         "redact_pii": "redactPII",
+        "check_prompt_injection": "checkPromptInjection",
         "threat_protection": "threatProtection",
         "audit_metadata": "auditMetadata",
     }
@@ -635,6 +649,8 @@ def prepare_scrape_options(options: Optional[ScrapeOptions]) -> Optional[Dict[st
                                     converted_formats.append(_validate_highlights_format(fmt))
                                 elif fmt_type == 'query':
                                     converted_formats.append(_validate_query_format(fmt))
+                                elif fmt_type == 'video':
+                                    converted_formats.append(_normalize_video_format(fmt))
                                 elif fmt_type == 'screenshot':
                                     # Normalize screenshot options
                                     normalized = {**fmt, 'type': 'screenshot'}
@@ -658,6 +674,8 @@ def prepare_scrape_options(options: Optional[ScrapeOptions]) -> Optional[Dict[st
                                     converted_formats.append(_validate_highlights_format(fmt.model_dump(exclude_none=True)))
                                 elif fmt.type == 'query':
                                     converted_formats.append(_validate_query_format(fmt.model_dump(exclude_none=True)))
+                                elif fmt.type == 'video':
+                                    converted_formats.append(_normalize_video_format(fmt.model_dump(exclude_none=True)))
                                 elif fmt.type in ('changeTracking', 'change_tracking'):
                                     data = fmt.model_dump(exclude_none=True)
                                     data['type'] = _convert_format_string(data.get('type', fmt.type))
@@ -708,6 +726,8 @@ def prepare_scrape_options(options: Optional[ScrapeOptions]) -> Optional[Dict[st
                                 converted_formats.append(_validate_highlights_format(fmt))
                             elif fmt_type == 'query':
                                 converted_formats.append(_validate_query_format(fmt))
+                            elif fmt_type == 'video':
+                                converted_formats.append(_normalize_video_format(fmt))
                             elif fmt_type == 'screenshot':
                                 normalized = {**fmt, 'type': 'screenshot'}
                                 if 'full_page' in normalized:
@@ -739,6 +759,8 @@ def prepare_scrape_options(options: Optional[ScrapeOptions]) -> Optional[Dict[st
                                 converted_formats.append(normalized)
                             elif fmt.type == 'query':
                                 converted_formats.append(_validate_query_format(fmt.model_dump(exclude_none=True)))
+                            elif fmt.type == 'video':
+                                converted_formats.append(_normalize_video_format(fmt.model_dump(exclude_none=True)))
                             elif fmt.type in ('changeTracking', 'change_tracking'):
                                 data = fmt.model_dump(exclude_none=True)
                                 data['type'] = _convert_format_string(data.get('type', fmt.type))
@@ -790,12 +812,21 @@ def prepare_scrape_options(options: Optional[ScrapeOptions]) -> Optional[Dict[st
                         parser_data = dict(parser)
                         if "max_pages" in parser_data:
                             parser_data["maxPages"] = parser_data.pop("max_pages")
+                        # Deprecated alias from the pre-rename pageMarkdown option.
+                        if "page_markdown" in parser_data:
+                            parser_data.setdefault("pages", parser_data.pop("page_markdown"))
+                        if "pageMarkdown" in parser_data:
+                            parser_data.setdefault("pages", parser_data.pop("pageMarkdown"))
+                        if "page_markers" in parser_data:
+                            parser_data["pageMarkers"] = parser_data.pop("page_markers")
                         converted_parsers.append(parser_data)
                     else:
                         parser_data = parser.model_dump(exclude_none=True)
                         # Convert snake_case to camelCase for API
                         if "max_pages" in parser_data:
                             parser_data["maxPages"] = parser_data.pop("max_pages")
+                        if "page_markers" in parser_data:
+                            parser_data["pageMarkers"] = parser_data.pop("page_markers")
                         converted_parsers.append(parser_data)
                 scrape_data["parsers"] = converted_parsers
             elif key == "location":
@@ -803,6 +834,12 @@ def prepare_scrape_options(options: Optional[ScrapeOptions]) -> Optional[Dict[st
                     scrape_data["location"] = value
                 else:
                     scrape_data["location"] = value.model_dump(exclude_none=True)
+            elif key == "tool_detail":
+                scrape_data["toolDetail"] = value
+            elif key == "domain_tools":
+                # Only ever sent when explicitly enabled; never emit `false`.
+                if value:
+                    scrape_data["domainTools"] = True
             elif key == "profile":
                 if isinstance(value, dict):
                     profile_data = {

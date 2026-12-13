@@ -62,7 +62,6 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no
 # install script builds the Rust package; API TypeScript source is copied after
 # dependency install so source-only changes do not invalidate this layer.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
-COPY patches ./patches
 COPY native ./native
 
 # Install dependencies
@@ -77,7 +76,7 @@ COPY . .
 RUN rm -rf dist && pnpm run build
 ARG GIT_SHA=unknown
 RUN test -s dist/src/harness.js && \
-    test -s dist/src/controllers/v0/crawl-status.js && \
+    test -s dist/src/controllers/v2/crawl-status.js && \
     printf '%s\n' "$GIT_SHA" > BUILD_SHA
 
 # Remove dev dependencies
@@ -120,13 +119,11 @@ COPY --from=build --chown=1000:1000 /app/node_modules ./node_modules
 COPY --from=build --chown=1000:1000 /app/dist ./dist
 COPY --from=build --chown=1000:1000 /app/native ./native
 COPY --from=build --chown=1000:1000 /app/BUILD_SHA ./BUILD_SHA
-COPY --from=build --chown=1000:1000 /app/openapi.json ./openapi.json
-COPY --from=build --chown=1000:1000 /app/openapi-v0.json ./openapi-v0.json
 
 # Copy Go shared library
 COPY --from=go-build --chown=1000:1000 /app/sharedLibs/go-html-to-md/libhtml-to-markdown.so ./sharedLibs/go-html-to-md/
 
-RUN ["/usr/local/bin/node", "-e", "const fs = require('fs'); for (const p of ['dist/src/index.js', 'dist/src/controllers/v0/crawl-status.js', 'BUILD_SHA']) { if (!fs.statSync(p).size) throw new Error(p + ' missing or empty'); }"]
+RUN ["/usr/local/bin/node", "-e", "const fs = require('fs'); for (const p of ['dist/src/index.js', 'dist/src/controllers/v2/crawl-status.js', 'BUILD_SHA']) { if (!fs.statSync(p).size) throw new Error(p + ' missing or empty'); }"]
 
 USER node
 

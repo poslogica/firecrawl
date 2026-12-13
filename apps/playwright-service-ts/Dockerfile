@@ -70,9 +70,21 @@ COPY --from=collect /out/status.d/ /var/lib/dpkg/status.d/
 COPY --from=build --chown=1000:1000 /usr/src/app /usr/src/app
 COPY --from=build /usr/local/share/playwright /usr/local/share/playwright
 ENV PLAYWRIGHT_BROWSERS_PATH=/usr/local/share/playwright
-# GLib libraries are in the Debian multiarch path; distroless images
-# have no ld.so.cache so the linker only searches /lib and /usr/lib.
-ENV LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu
+# No LD_LIBRARY_PATH: it used to pin the x86_64 multiarch directory, which on
+# arm64 made chromium die with "libglib-2.0.so.0: cannot open shared object
+# file". The runtime base is a real Debian with ld.so.cache, so the multiarch
+# directory is on the default search path for whatever arch the image is.
+# Chromium's runtime closure. The collect stage derives it from the distroless
+# reference image, which only covers the architecture it was built for; on this
+# arm64 host the result had no multiarch libraries at all, so chromium died with
+# "libglib-2.0.so.0: cannot open shared object file". Install the documented
+# Playwright dependency set from Debian instead.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libglib2.0-0 libnss3 libnspr4 libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 \
+      libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
+      libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2 libatspi2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /usr/src/app
 
 ARG PORT
