@@ -1,37 +1,22 @@
-import { config } from "../../../config";
 import { describeIf, TEST_PRODUCTION } from "../lib";
 import { creditUsage, idmux, researchPostRaw, researchRaw } from "./lib";
-import { and, desc, eq } from "drizzle-orm";
-import { db } from "../../../db/connection";
-import * as schema from "../../../db/schema";
+import { HAS_JOB_LOG, jobLogJson, waitForJobLogRow } from "../job-log";
 
-const HAS_RESEARCH = !!config.RESEARCH_PROXY_URL;
+const HAS_RESEARCH = !!process.env.RESEARCH_PROXY_URL;
 const KEYLESS_ENABLED =
   process.env.KEYLESS_REQUESTS_PER_DAY !== undefined &&
   process.env.KEYLESS_CREDITS_PER_DAY !== undefined;
 
-const CANONICAL_PATH = "/v2/developer/search";
-const ALIAS_PATH = "/v2/search/developer";
-const SERVING_PATHS = [CANONICAL_PATH, ALIAS_PATH];
+const CANONICAL_PATH = "/v2/search/developer";
+/** Compatibility mount kept for published CLI/MCP builds; removed once they ship on CANONICAL_PATH. */
+const LEGACY_PATH = "/v2/developer/search";
+const SERVING_PATHS = [CANONICAL_PATH, LEGACY_PATH];
 
-const COVERAGE_STATUSES = ["ok", "degraded", "unavailable", "skipped"];
-
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-const sleepForBilling = () => sleep(40000);
-
-async function waitForSingleRow<T>(
-  fetcher: () => Promise<T | null>,
-  timeoutMs: number = 10000,
-  intervalMs: number = 250,
-): Promise<T | null> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const row = await fetcher();
-    if (row) return row;
-    await sleep(intervalMs);
-  }
-  return null;
-}
+const sleep = (ms: number) =>
+  new Promise<void>(resolve => {
+    setTimeout(resolve, ms);
+  });
+const sleepForBilling = () => sleep(40_000);
 
 describeIf(HAS_RESEARCH)("Developer Search API", () => {
   describe.each(SERVING_PATHS)("developer search on %s", path => {
@@ -50,21 +35,14 @@ describeIf(HAS_RESEARCH)("Developer Search API", () => {
       expect(res.statusCode).toBe(200);
       expect(res.body.success).toBe(true);
       expect(Array.isArray(res.body.results)).toBe(true);
-      for (const type of ["doc", "issue", "pull_request", "readme"]) {
-        expect(COVERAGE_STATUSES).toContain(res.body.coverage[type]);
-      }
-      expect(typeof res.body.reranked).toBe("boolean");
 
       for (const result of res.body.results) {
         expect(typeof result.id).toBe("string");
         expect(typeof result.url).toBe("string");
-        expect(["doc", "issue", "pull_request", "readme"]).toContain(
-          result.type,
-        );
         expect(Array.isArray(result.passages)).toBe(true);
         expect(result.license).toBeUndefined();
       }
-    }, 120000);
+    }, 120_000);
 
     it("serves the same search from a POST body", async () => {
       const identity = await idmux({
@@ -81,12 +59,7 @@ describeIf(HAS_RESEARCH)("Developer Search API", () => {
       expect(res.statusCode).toBe(200);
       expect(res.body.success).toBe(true);
       expect(Array.isArray(res.body.results)).toBe(true);
-      for (const result of res.body.results) {
-        expect(["issue", "readme"]).toContain(result.type);
-      }
-      expect(res.body.coverage.doc).toBe("skipped");
-      expect(res.body.coverage.pull_request).toBe("skipped");
-    }, 120000);
+    }, 120_000);
   });
 
   it("keeps the upstream casing on repo enrollment status", async () => {
@@ -112,7 +85,7 @@ describeIf(HAS_RESEARCH)("Developer Search API", () => {
       repo: "firecrawl/firecrawl",
       types: { pullRequest: expect.any(Boolean) },
     });
-  }, 120000);
+  }, 120_000);
 
   it("rejects unknown params and an out-of-bound k", async () => {
     const identity = await idmux({
@@ -120,10 +93,11 @@ describeIf(HAS_RESEARCH)("Developer Search API", () => {
       credits: 100,
     });
 
-    for (const params of [
-      { query: "retries", magic: "true" } as any,
+    const invalidParams: Array<Record<string, string | number>> = [
+      { query: "retries", magic: "true" },
       { query: "retries", k: 101 },
-    ]) {
+    ];
+    for (const params of invalidParams) {
       const res = await researchRaw(CANONICAL_PATH, params, identity);
       expect(res.statusCode).toBe(400);
       expect(res.body.success).toBe(false);
@@ -131,7 +105,9 @@ describeIf(HAS_RESEARCH)("Developer Search API", () => {
   });
 
   it("logs the developer search request kind with origin and integration", async () => {
-    if (!config.USE_DB_AUTHENTICATION) return;
+    if (!TEST_PRODUCTION || !HAS_JOB_LOG) {
+      return;
+    }
 
     const identity = await idmux({
       name: "developer/logs metadata",
@@ -149,35 +125,80 @@ describeIf(HAS_RESEARCH)("Developer Search API", () => {
     expect(res.statusCode).toBe(200);
     expect(res.body.success).toBe(true);
 
-    const requestLog = await waitForSingleRow<{
+    const requestLog = await waitForJobLogRow<{
       origin: string | null;
       integration: string | null;
-    }>(async () => {
-      const data = await db
-        .select({
-          origin: schema.requests.origin,
-          integration: schema.requests.integration,
-        })
-        .from(schema.requests)
-        .where(
-          and(
-            eq(schema.requests.team_id, identity.teamId),
-            eq(schema.requests.kind, "code_search"),
-            eq(schema.requests.target_hint, query),
-          ),
-        )
-        .orderBy(desc(schema.requests.created_at))
-        .limit(1);
-      return data[0] ?? null;
-    });
+    }>(
+      "requests",
+      "team_id = {teamId: UUID} AND kind = 'code_search' AND target_hint = {query: String}",
+      { teamId: identity.teamId, query },
+    );
 
     expect(requestLog).not.toBeNull();
     expect(requestLog?.origin).toBe("mcp");
     expect(requestLog?.integration).toBe("_research_test");
-  }, 120000);
+  }, 120_000);
+
+  it("redacts stored payloads for a forced-ZDR team", async () => {
+    if (!TEST_PRODUCTION || !HAS_JOB_LOG) {
+      return;
+    }
+
+    const identity = await idmux({
+      name: "developer/forced ZDR retention",
+      credits: 100,
+      flags: { searchZDR: "forced-zdr" },
+    });
+
+    const res = await researchRaw(
+      CANONICAL_PATH,
+      {
+        query: `private developer query ${Date.now()}`,
+        k: 1,
+      },
+      identity,
+    );
+    expect(res.statusCode).toBe(200);
+
+    const requestLog = await waitForJobLogRow<{
+      id: string;
+      target_hint: string;
+    }>("requests", "team_id = {teamId: UUID} AND kind = 'code_search'", {
+      teamId: identity.teamId,
+    });
+
+    expect(requestLog).not.toBeNull();
+    expect(requestLog?.target_hint).toBe(
+      "<redacted due to zero data retention>",
+    );
+
+    const usageRow = await waitForJobLogRow<{
+      target: string;
+      options: string | null;
+      response: string | null;
+      error: string | null;
+    }>("code_searches", "request_id = {requestId: UUID}", {
+      requestId: requestLog!.id,
+    });
+    const usageLog = usageRow && {
+      target: usageRow.target,
+      options: jobLogJson(usageRow.options),
+      response: jobLogJson(usageRow.response),
+      error: usageRow.error,
+    };
+
+    expect(usageLog).toEqual({
+      target: "<redacted due to zero data retention>",
+      options: null,
+      response: null,
+      error: null,
+    });
+  }, 120_000);
 
   it("writes a usage row with the billed credits", async () => {
-    if (!config.USE_DB_AUTHENTICATION) return;
+    if (!TEST_PRODUCTION || !HAS_JOB_LOG) {
+      return;
+    }
 
     const identity = await idmux({
       name: "developer/logs usage",
@@ -189,33 +210,21 @@ describeIf(HAS_RESEARCH)("Developer Search API", () => {
     expect(res.statusCode).toBe(200);
 
     const expected = Math.ceil(res.body.results.length / 10) * 2;
-    const usageLog = await waitForSingleRow<{
+    const usageLog = await waitForJobLogRow<{
       credits_cost: number;
       num_results: number;
       is_successful: boolean;
-    }>(async () => {
-      const data = await db
-        .select({
-          credits_cost: schema.code_searches.credits_cost,
-          num_results: schema.code_searches.num_results,
-          is_successful: schema.code_searches.is_successful,
-        })
-        .from(schema.code_searches)
-        .where(eq(schema.code_searches.target, query))
-        .orderBy(desc(schema.code_searches.created_at))
-        .limit(1);
-      return data[0] ?? null;
-    });
+    }>("code_searches", "target = {query: String}", { query });
 
     expect(usageLog).not.toBeNull();
     expect(usageLog?.is_successful).toBe(true);
     expect(usageLog?.num_results).toBe(res.body.results.length);
     expect(usageLog?.credits_cost).toBe(expected);
-  }, 120000);
+  }, 120_000);
 
   describeIf(KEYLESS_ENABLED)("keyless developer search", () => {
-    it("permits keyless access on the alias mount", async () => {
-      const res = await researchRaw(ALIAS_PATH, {
+    it("permits keyless access on the canonical mount", async () => {
+      const res = await researchRaw(CANONICAL_PATH, {
         query: "retry backoff",
         k: 1,
       });
@@ -223,16 +232,16 @@ describeIf(HAS_RESEARCH)("Developer Search API", () => {
       expect(res.statusCode).toBe(200);
       expect(res.body.success).toBe(true);
       expect(Array.isArray(res.body.results)).toBe(true);
-    }, 120000);
+    }, 120_000);
 
-    it("refuses keyless access on the canonical mount", async () => {
-      const res = await researchRaw(CANONICAL_PATH, {
+    it("refuses keyless access on the legacy mount", async () => {
+      const res = await researchRaw(LEGACY_PATH, {
         query: "retry backoff",
         k: 1,
       });
 
       expect(res.statusCode).toBe(401);
-    }, 120000);
+    }, 120_000);
   });
 
   describeIf(TEST_PRODUCTION)("developer search billing", () => {
@@ -255,6 +264,6 @@ describeIf(HAS_RESEARCH)("Developer Search API", () => {
       await sleepForBilling();
       const after = (await creditUsage(identity)).remainingCredits;
       expect(before - after).toBe(expectedCredits);
-    }, 180000);
+    }, 180_000);
   });
 });

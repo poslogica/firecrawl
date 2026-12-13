@@ -1,7 +1,7 @@
 {
   "name": "@mendable/firecrawl-js",
-  "version": "4.32.0",
-  "description": "JavaScript SDK for Firecrawl API",
+  "version": "4.59.0",
+  "description": "JavaScript SDK for Firecrawl, the knowledge infrastructure to make your agents smarter. Search, scrape and interact with the web, plus Firecrawl Alexandria, our library of everything else.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
@@ -16,8 +16,8 @@
     "build": "tsup",
     "build-and-publish": "pnpm run build && pnpm publish --access public",
     "publish-beta": "pnpm run build && pnpm publish --access public --tag beta",
-    "test": "NODE_OPTIONS=--experimental-vm-modules jest --verbose src/__tests__/e2e/v2/*.test.ts --detectOpenHandles",
-    "test:unit": "NODE_OPTIONS=--experimental-vm-modules jest --verbose src/__tests__/unit/v2/*.test.ts"
+    "test": "vitest run --reporter=verbose src/__tests__/e2e/v2",
+    "test:unit": "vitest run --reporter=verbose src/__tests__/unit"
   },
   "repository": {
     "type": "git",
@@ -27,8 +27,8 @@
   "license": "MIT",
   "dependencies": {
     "axios": "1.20.0",
-    "typescript-event-target": "^1.1.1",
-    "zod": "^4.6.7",
+    "firecrawl": "4.49.1",
+    "zod": "^3.25.28 || ^4.6.6",
     "zod-to-json-schema": "^3.25.2"
   },
   "bugs": {
@@ -36,30 +36,40 @@
   },
   "homepage": "https://github.com/firecrawl/firecrawl#readme",
   "devDependencies": {
-    "@jest/globals": "^30.2.0",
     "@types/dotenv": "^8.2.0",
-    "@types/jest": "^30.0.0",
-    "@types/mocha": "^10.0.6",
     "@types/node": "^20.12.12",
     "@types/uuid": "^9.0.8",
     "dotenv": "^16.4.5",
-    "jest": "^30.2.0",
-    "ts-jest": "^29.4.5",
     "tsup": "^8.5.0",
     "typescript": "^5.4.5",
     "uuid": "^14.0.0",
-    "zod3": "npm:zod@3.25.76"
+    "vitest": "^4.1.12"
   },
   "keywords": [
     "firecrawl",
-    "mendable",
+    "ai-agents",
+    "knowledge-infrastructure",
     "crawler",
     "web",
     "scraper",
     "api",
-    "sdk"
+    "sdk",
+    "web-search",
+    "literature-search",
+    "research",
+    "scientific-papers",
+    "academic-search",
+    "biomedical",
+    "life-sciences",
+    "pubmed",
+    "biorxiv",
+    "medrxiv",
+    "arxiv",
+    "preprints",
+    "citations",
+    "bioinformatics"
   ],
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=18.0.0"
   }
 }
