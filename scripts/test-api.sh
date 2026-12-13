@@ -47,7 +47,10 @@ fi
 cd "$API"
 # Call vitest's binary directly: `pnpm exec` re-verifies the dependency tree
 # first, and in this checkout that step stalls with no output.
+# TEST_SUITE_SELF_HOSTED is what lets the snips accept a local TEST_SUITE_WEBSITE; the
+# stack under test is self-hosted, so this is the truthful setting.
 TEST_SUITE_WEBSITE="$SITE_URL" \
+TEST_SUITE_SELF_HOSTED=true \
 ALLOW_TEST_SUITE_WEBSITE=true \
 USE_GO_MARKDOWN_PARSER=true \
   node node_modules/vitest/vitest.mjs run "$@"

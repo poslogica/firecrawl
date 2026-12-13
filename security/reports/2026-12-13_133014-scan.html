@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Container image scan — 2026-12-13 13:30</title>
+<style>
+  :root {
+    --ground: #F7F6FB; --surface: #FFFFFF; --surface-2: #F1EFF9;
+    --ink: #1D1930; --ink-muted: #6B647F; --ink-faint: #9A93AD;
+    --accent: #6D4FE0; --good: #0C8A2E; --critical: #C4351E;
+    --border: rgba(29,25,48,0.11); --border-2: rgba(29,25,48,0.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0F0D17; --surface: #17141F; --surface-2: #1D1929;
+      --ink: #EDEBF5; --ink-muted: #A79FC2; --ink-faint: #6E6685;
+      --accent: #A796F5; --good: #4ADE80; --critical: #F0836E;
+      --border: rgba(237,235,245,0.12); --border-2: rgba(237,235,245,0.07);
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #0F0D17; --surface: #17141F; --surface-2: #1D1929;
+    --ink: #EDEBF5; --ink-muted: #A79FC2; --ink-faint: #6E6685;
+    --accent: #A796F5; --good: #4ADE80; --critical: #F0836E;
+    --border: rgba(237,235,245,0.12); --border-2: rgba(237,235,245,0.07);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased; line-height: 1.55;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 3rem 1rem 4rem; }
+  h1 { font-size: clamp(1.6rem, 4vw, 2.3rem); line-height: 1.15; margin: 0 0 1.2rem; text-wrap: balance; }
+  h2 { font-size: 1.3rem; margin: 2.4rem 0 0.8rem; }
+  p, ul { margin: 0 0 1rem; max-width: 80ch; }
+  li { margin: 0.2rem 0; }
+  a { color: var(--accent); }
+  code {
+    font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.86em;
+    background: var(--surface-2); border: 1px solid var(--border-2);
+    padding: 0.08em 0.35em; border-radius: 5px; overflow-wrap: anywhere;
+  }
+  strong.pass, strong.fail { padding: 0.1em 0.5em; border-radius: 6px; color: var(--surface); }
+  strong.pass { background: var(--good); }
+  strong.fail { background: var(--critical); }
+  .table-wrap { overflow-x: auto; margin: 0 0 1.2rem; border: 1px solid var(--border); border-radius: 12px; }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); font-size: 0.86rem; }
+  th, td { padding: 0.5rem 0.8rem; text-align: left; border-bottom: 1px solid var(--border-2); vertical-align: top; }
+  thead th {
+    font-weight: 600; font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase;
+    color: var(--ink-muted); background: var(--surface-2); border-bottom: 1px solid var(--border);
+  }
+  td code { white-space: nowrap; overflow-wrap: normal; }
+  th.num { text-align: right; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; font-family: "IBM Plex Mono", ui-monospace, monospace; }
+  td.bad { color: var(--critical); font-weight: 700; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--surface-2); }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border); font-size: 0.75rem; color: var(--ink-faint); }
+</style>
+</head>
+<body>
+<main class="wrap">
+<h1>Container image scan — 2026-12-13 13:30</h1>
+<p><strong class="pass">Gate: PASS</strong> — blocks on fixable Critical/High findings not covered by <code>security/accepted-risks.json</code>.<br>
+Scanners: scout (docker scout v1.28.0) (the first gates; the rest are a second opinion)</p>
+<div class="table-wrap"><table>
+<thead><tr>
+<th>Image</th>
+<th class="num">C</th>
+<th class="num">H</th>
+<th class="num">M</th>
+<th class="num">L</th>
+<th class="num">?</th>
+<th class="num">Fixable C/H</th>
+<th class="num">Blocking</th>
+</tr></thead><tbody>
+<tr>
+<td><code>basewarden-foundationdb:basewarden</code></td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td class="num">0</td>
+</tr>
+<tr>
+<td><code>basewarden-foundationdb:candidate</code></td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td class="num">0</td>
+</tr>
+</tbody></table></div>
+<footer>Rendered from <code>2026-12-13_133014-scan.md</code>.</footer>
+</main>
+</body>
+</html>
