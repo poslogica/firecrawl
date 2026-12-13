@@ -70,9 +70,10 @@ COPY --from=collect /out/status.d/ /var/lib/dpkg/status.d/
 COPY --from=build --chown=1000:1000 /usr/src/app /usr/src/app
 COPY --from=build /usr/local/share/playwright /usr/local/share/playwright
 ENV PLAYWRIGHT_BROWSERS_PATH=/usr/local/share/playwright
-# GLib libraries are in the Debian multiarch path; distroless images
-# have no ld.so.cache so the linker only searches /lib and /usr/lib.
-ENV LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu
+# No LD_LIBRARY_PATH: it used to pin the x86_64 multiarch directory, which on
+# arm64 made chromium die with "libglib-2.0.so.0: cannot open shared object
+# file". The runtime base is a real Debian with ld.so.cache, so the multiarch
+# directory is on the default search path for whatever arch the image is.
 WORKDIR /usr/src/app
 
 ARG PORT
