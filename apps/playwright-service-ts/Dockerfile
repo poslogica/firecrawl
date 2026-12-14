@@ -1,5 +1,5 @@
 # Debian 13 (trixie) base, built locally by basewarden from our node fork.
-ARG NODE_BASE=basewarden-node-22:basewarden
+ARG NODE_BASE=basewarden-node-24:basewarden
 FROM ${NODE_BASE} AS build
 
 ENV PNPM_HOME="/pnpm"

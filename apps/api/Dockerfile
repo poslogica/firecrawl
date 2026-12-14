@@ -3,7 +3,7 @@
 #   NODE_BASE     basewarden-node-22:basewarden   (Debian's Node 22, trixie-slim)
 #   DEBIAN_BASE   basewarden-debian:basewarden    (poslogica/debuerreotype)
 # A consumer can point them elsewhere; the defaults are ours.
-ARG NODE_BASE=basewarden-node-22:basewarden
+ARG NODE_BASE=basewarden-node-24:basewarden
 ARG DEBIAN_BASE=basewarden-debian:basewarden
 FROM ${NODE_BASE} AS base
 
@@ -13,15 +13,17 @@ ENV CI=true
 
 RUN corepack enable && corepack prepare pnpm@11.20.0 --activate
 
-# Build Go shared library. Debian's Go is 1.24 and the module asks for 1.25, so
-# GOTOOLCHAIN=auto lets the go command fetch the 1.25 toolchain (checksummed);
-# ca-certificates is needed for that fetch, and build-essential for cgo (the
-# library imports "C", and Debian's golang-go alone disables cgo without gcc).
+# Build Go shared library. Debian's Go is 1.24 and the module asks for a newer
+# toolchain, so GOTOOLCHAIN pins the go command to the same release as our
+# locally built basewarden-golang image (checksummed download, a build input;
+# the image itself stays local); ca-certificates is needed for that fetch, and
+# build-essential for cgo (the library imports "C", and Debian's golang-go
+# alone disables cgo without gcc).
 FROM ${DEBIAN_BASE} AS go-build
 RUN apt-get update \
  && apt-get install -y --no-install-recommends build-essential ca-certificates golang-go \
  && rm -rf /var/lib/apt/lists/*
-ENV GOTOOLCHAIN=auto
+ENV GOTOOLCHAIN=go1.27.4
 WORKDIR /app
 COPY sharedLibs/go-html-to-md ./sharedLibs/go-html-to-md
 
