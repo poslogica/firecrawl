@@ -107,6 +107,15 @@ RUN apt-get update && apt-get install -y curl && \
 # the repo's own comments require the harness entrypoint (Docker) to be absent.
 FROM ${NODE_BASE} AS runtime
 
+# This image runs node directly (the compose service passes the script as
+# `command`), never the package manager: remove the npm/corepack CLI the base
+# carries, so its vendored dependency tree (tar and friends, which upstream npm
+# still pins to a version with open fixes) is not shipped in a runtime image.
+# The build stage keeps npm/pnpm.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+
+
 EXPOSE 8080
 WORKDIR /app
 ARG GIT_SHA=unknown
