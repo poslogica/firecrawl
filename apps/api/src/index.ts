@@ -177,12 +177,11 @@ app.get("/", (_, res) => {
   });
 });
 
+// The Swagger UI below serves this document. This build mounts the v2 router
+// only (app.use("/v2", v2Router)); there are no /v1 or /v0 routes, so the
+// document describes the v2 surface and its servers end at /v2.
 app.get("/openapi.json", (req, res) => {
-  res.json(getOpenApiSpecForRequest("openapi.json", "/v1", req));
-});
-
-app.get("/openapi-v0.json", (req, res) => {
-  res.json(getOpenApiSpecForRequest("openapi-v0.json", "/v0", req));
+  res.json(getOpenApiSpecForRequest("openapi-v2.json", "/v2", req));
 });
 
 app.use(
