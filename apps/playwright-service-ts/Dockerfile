@@ -1,5 +1,5 @@
 # Debian 13 (trixie) base, built locally by basewarden from our node fork.
-ARG NODE_BASE=basewarden-node-22:basewarden
+ARG NODE_BASE=basewarden-node-24:basewarden
 FROM ${NODE_BASE} AS build
 
 ENV PNPM_HOME="/pnpm"
@@ -65,6 +65,15 @@ RUN set -eu; \
 # distroless Node image upstream used. Chromium's runtime closure is copied on
 # top; packages the base already provides are skipped by the collect stage.
 FROM ${NODE_BASE} AS runtime
+
+# This image runs node directly (the compose service passes the script as
+# `command`), never the package manager: remove the npm/corepack CLI the base
+# carries, so its vendored dependency tree (tar and friends, which upstream npm
+# still pins to a version with open fixes) is not shipped in a runtime image.
+# The build stage keeps npm/pnpm.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+
 COPY --from=collect /out/root/ /
 COPY --from=collect /out/status.d/ /var/lib/dpkg/status.d/
 COPY --from=build --chown=1000:1000 /usr/src/app /usr/src/app

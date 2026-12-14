@@ -8,25 +8,33 @@
     }
   },
   "uses": {
-    "node-22": {},
+    "node-24": {},
     "redis": {
       "Services": {
-        "compose": ["redis"]
+        "compose": [
+          "redis"
+        ]
       }
     },
     "foundationdb": {
       "Services": {
-        "compose": ["foundationdb", "foundationdb-init", "fdb-aio-tune"]
+        "compose": [
+          "foundationdb",
+          "foundationdb-init",
+          "fdb-aio-tune"
+        ]
       }
     },
     "rabbitmq": {
       "Services": {
-        "compose": ["rabbitmq"]
+        "compose": [
+          "rabbitmq"
+        ]
       }
     }
   },
   "baseArgs": {
-    "PG_BASE": "basewarden-postgres:basewarden"
+    "POSTGRES_BASE": "basewarden-postgres-debian:basewarden"
   },
   "images": [
     {
@@ -49,7 +57,9 @@
       "Tag": "firecrawl-playwright:local",
       "Context": "apps/playwright-service-ts",
       "Services": {
-        "compose": ["playwright-service"]
+        "compose": [
+          "playwright-service"
+        ]
       }
     },
     {
@@ -57,7 +67,9 @@
       "Tag": "firecrawl-nuq-postgres:local",
       "Context": "apps/nuq-postgres",
       "Services": {
-        "compose": ["nuq-postgres"]
+        "compose": [
+          "nuq-postgres"
+        ]
       }
     }
   ]

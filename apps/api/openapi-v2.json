@@ -1,0 +1,4321 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Firecrawl API v2 (self-hosted)",
+    "version": "2.0.0",
+    "description": "OpenAPI document for the **v2** HTTP surface this self-hosted Firecrawl build serves.\n\nThis build mounts only `app.use(\"/v2\", v2Router)`; there are no `/v1` or `/v0` routes, so this document covers exactly the operations registered in `apps/api/src/routes/v2.ts` and nothing else. The server URL ends at `/v2`; paths are relative (`/scrape`, `/crawl`, ...). When served from `GET /openapi.json`, the API prepends the server that answered the request, so Swagger UI's \"Try it out\" targets this instance.\n\n**Authentication.** The default self-hosted service (`openAuth`) admits every request under a fixed team; no API key is required. Deployments that install an auth module require `Authorization: Bearer <key>` (the bearer scheme below is therefore optional).\n\n**Request validation.** Request bodies are validated with strict zod schemas: unknown keys are rejected with `400` and `code: BAD_REQUEST`, and `details` carries the zod issues.\n\n**Errors.** Failures use the shared envelope `{success: false, code, error, details?}`. Some hand-written rejections (the cancel endpoints) return a bare `{error}` object.\n\n**Job endpoints** (`/crawl/{jobId}`, `/batch/scrape/{jobId}`, `/scrape/{jobId}`, `/.../errors`) take UUIDs. Crawl and batch status results are paginated with `skip`/`limit` (page size at most 100) or by following `next`. `GET /crawl/{jobId}` also accepts a WebSocket upgrade on the same path.\n\n**Not covered here.** The build has no `/extract`, `/deep-research`, `/feedback`, `/llmstxt`, or `/team/credit-usage`/`/team/token-usage` routes, so those upstream v2 operations are omitted. Operational endpoints (`/`, `/health/liveness`, `/health/readiness`, `/e2e-test`, `/is-production`, `/api-docs`, the admin routes) are outside the `/v2` surface and omitted too.",
+    "license": {
+      "name": "AGPL-3.0",
+      "url": "https://github.com/firecrawl/firecrawl/blob/main/LICENSE"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3002/v2",
+      "description": "Self-hosted instance on its default port. When this document is served from /openapi.json, the server that answered the request is prepended automatically."
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {}
+  ],
+  "tags": [
+    {
+      "name": "Scraping",
+      "description": "Scrape single pages and fetch stored scrape results."
+    },
+    {
+      "name": "Batch Scraping",
+      "description": "Scrape many URLs in one asynchronous job."
+    },
+    {
+      "name": "Crawling",
+      "description": "Asynchronous crawls of a whole site."
+    },
+    {
+      "name": "Mapping",
+      "description": "Enumerate the URLs of a site."
+    },
+    {
+      "name": "Searching",
+      "description": "Web, image and news search."
+    },
+    {
+      "name": "Parsing",
+      "description": "Parse uploaded documents and images."
+    },
+    {
+      "name": "Account",
+      "description": "Team queue and concurrency information."
+    }
+  ],
+  "paths": {
+    "/scrape": {
+      "post": {
+        "tags": [
+          "Scraping"
+        ],
+        "summary": "Scrape a single URL",
+        "operationId": "scrapeUrl",
+        "description": "Scrapes one URL and returns the requested formats plus metadata. The request body is validated strictly: unknown keys are rejected with 400 BAD_REQUEST.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScrapeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Scraped document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScrapeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/scrape/{jobId}": {
+      "get": {
+        "tags": [
+          "Scraping"
+        ],
+        "summary": "Get the result of a scrape by job id",
+        "operationId": "getScrapeStatus",
+        "description": "Returns the stored document of a scrape job. Not supported while zero data retention is active for the team.",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Scrape job ID (UUID)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stored scrape document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScrapeStatusResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/batch/scrape": {
+      "post": {
+        "tags": [
+          "Batch Scraping"
+        ],
+        "summary": "Scrape many URLs",
+        "operationId": "batchScrapeUrls",
+        "description": "Starts a batch scrape. Poll the returned status URL; results are paginated with skip/limit. Unknown body keys are rejected with 400.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchScrapeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Batch scrape accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchScrapeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/batch/scrape/{jobId}": {
+      "get": {
+        "tags": [
+          "Batch Scraping"
+        ],
+        "summary": "Get batch scrape status",
+        "operationId": "getBatchScrapeStatus",
+        "description": "Returns the batch scrape status and a page of documents. Paginate with skip/limit or the `next` URL.",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Batch scrape job ID (UUID)."
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "Number of results to skip."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "description": "Page size (default 100, maximum 100)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Batch scrape status page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrawlStatusResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Batch Scraping"
+        ],
+        "summary": "Cancel a batch scrape",
+        "operationId": "cancelBatchScrape",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Batch scrape job ID (UUID)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Batch scrape cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrawlCancelResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Job not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The batch scrape already completed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Cancellation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/batch/scrape/{jobId}/errors": {
+      "get": {
+        "tags": [
+          "Batch Scraping"
+        ],
+        "summary": "Get batch scrape errors",
+        "operationId": "getBatchScrapeErrors",
+        "description": "Returns the failed URLs of a batch scrape and the URLs blocked by robots.txt.",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Batch scrape job ID (UUID)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Errors and robots-blocked URLs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrawlErrorsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/crawl": {
+      "post": {
+        "tags": [
+          "Crawling"
+        ],
+        "summary": "Start a crawl",
+        "operationId": "crawlUrls",
+        "description": "Starts an asynchronous crawl. Poll GET /crawl/{jobId} for status and documents. When `prompt` is set, the response also carries the generated and effective crawler options. Unknown body keys are rejected with 400.",
+        "parameters": [
+          {
+            "name": "X-Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Reusing the same value returns 409 instead of starting a second crawl."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrawlRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Crawl accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrawlResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/crawl/params-preview": {
+      "post": {
+        "tags": [
+          "Crawling"
+        ],
+        "summary": "Preview crawler options generated from a prompt (deprecated)",
+        "operationId": "previewCrawlParams",
+        "description": "Deprecated: send the prompt to POST /crawl instead; its response includes the generated crawl options. This endpoint starts no crawl and bills only the model call.",
+        "deprecated": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrawlParamsPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Generated crawler options. Carries RFC 9745 Deprecation, Link (successor-version) and Warning headers.",
+            "headers": {
+              "Deprecation": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "RFC 9745 deprecation instant."
+              },
+              "Link": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Successor version: POST /v2/crawl."
+              },
+              "Warning": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Deprecation notice."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrawlParamsPreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/crawl/active": {
+      "get": {
+        "tags": [
+          "Crawling"
+        ],
+        "summary": "List active crawls",
+        "operationId": "getActiveCrawls",
+        "description": "Returns the crawls that are currently running for the team, with their effective options.",
+        "responses": {
+          "200": {
+            "description": "Active crawls.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OngoingCrawlsResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/crawl/ongoing": {
+      "get": {
+        "tags": [
+          "Crawling"
+        ],
+        "summary": "List ongoing crawls",
+        "operationId": "getOngoingCrawls",
+        "description": "Alias of GET /crawl/active.",
+        "responses": {
+          "200": {
+            "description": "Ongoing crawls.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OngoingCrawlsResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/crawl/{jobId}": {
+      "get": {
+        "tags": [
+          "Crawling"
+        ],
+        "summary": "Get crawl status",
+        "operationId": "getCrawlStatus",
+        "description": "Returns the crawl status and a page of documents. Paginate with skip/limit or the `next` URL. A WebSocket upgrade on this same path streams status updates; OpenAPI 3.0 cannot describe the upgrade, so it is documented here.",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Crawl job ID (UUID)."
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "Number of results to skip."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "description": "Page size (default 100, maximum 100)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Crawl status page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrawlStatusResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Crawling"
+        ],
+        "summary": "Cancel a crawl",
+        "operationId": "cancelCrawl",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Crawl job ID (UUID)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Crawl cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrawlCancelResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Job not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The crawl already completed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Cancellation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/crawl/{jobId}/errors": {
+      "get": {
+        "tags": [
+          "Crawling"
+        ],
+        "summary": "Get crawl errors",
+        "operationId": "getCrawlErrors",
+        "description": "Returns the failed URLs of a crawl and the URLs blocked by robots.txt.",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Crawl job ID (UUID)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Errors and robots-blocked URLs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrawlErrorsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/map": {
+      "post": {
+        "tags": [
+          "Mapping"
+        ],
+        "summary": "Map a website",
+        "operationId": "mapUrls",
+        "description": "Returns the URLs discovered under a site. Unknown body keys are rejected with 400.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MapRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Discovered links.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/search": {
+      "post": {
+        "tags": [
+          "Searching"
+        ],
+        "summary": "Search the web",
+        "operationId": "search",
+        "description": "Runs a web/images/news search, optionally scraping the results with `scrapeOptions`. Unknown body keys are rejected with 400.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Search results.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/parse": {
+      "post": {
+        "tags": [
+          "Parsing"
+        ],
+        "summary": "Parse an uploaded file",
+        "operationId": "parseFile",
+        "description": "Parses a document or image into the requested formats. Send either multipart/form-data with a `file` field (and an optional `options` JSON string), or JSON with an `uploadRef` obtained from POST /parse/upload-url plus the parse options inline.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "File bytes. Supported extensions include .html/.htm/.xhtml, .pdf, .docx/.doc/.docm, .odt, .rtf and (when image OCR is enabled) common image formats. Maximum 50 MB."
+                  },
+                  "options": {
+                    "type": "string",
+                    "description": "JSON-encoded object with the parse options (the fields of ParseOptions)."
+                  }
+                }
+              }
+            },
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ParseOptions"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "uploadRef"
+                    ],
+                    "properties": {
+                      "uploadRef": {
+                        "type": "string",
+                        "description": "Reference returned by POST /parse/upload-url (after the file was uploaded to its uploadUrl)."
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Parsed document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/parse/formats": {
+      "get": {
+        "tags": [
+          "Parsing"
+        ],
+        "summary": "List accepted parse file formats",
+        "operationId": "getParseFormats",
+        "description": "Returns the upload formats this instance accepts. Image formats are marked unavailable when image OCR is disabled.",
+        "responses": {
+          "200": {
+            "description": "Supported upload formats.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParseFormatsResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/parse/upload-url": {
+      "post": {
+        "tags": [
+          "Parsing"
+        ],
+        "summary": "Create a parse upload URL",
+        "operationId": "createParseUploadUrl",
+        "description": "Mints a direct upload target and an `uploadRef` for a file that is then parsed with POST /parse. Requires PARSE_UPLOAD_REF_SECRET (and an upload storage driver) to be configured; otherwise the endpoint answers 503.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseUploadUrlRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Upload target and reference.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParseUploadUrlResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/parse/upload/{uploadId}": {
+      "put": {
+        "tags": [
+          "Parsing"
+        ],
+        "summary": "Upload parse file bytes (local storage driver)",
+        "operationId": "uploadParseFile",
+        "description": "Receives the raw file bytes for the `uploadUrl` returned by POST /parse/upload-url when the local upload driver is configured. Answers 404 when local parse upload storage is disabled.",
+        "parameters": [
+          {
+            "name": "uploadId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Upload id from the uploadUrl path."
+          },
+          {
+            "name": "uploadRef",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Signed reference from POST /parse/upload-url."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary",
+                "description": "Raw file bytes (maximum 50 MB)."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Upload stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParseUploadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/concurrency-check": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Check team concurrency",
+        "operationId": "concurrencyCheck",
+        "description": "Returns the team's currently active job count and concurrency limit.",
+        "responses": {
+          "200": {
+            "description": "Concurrency usage.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConcurrencyCheckResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/team/queue-status": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Get queue status",
+        "operationId": "getQueueStatus",
+        "description": "Returns the team's queued/active job counts, concurrency limit and the timestamp of its most recent successful job.",
+        "responses": {
+          "200": {
+            "description": "Queue status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueStatusResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "description": "Shared error envelope. `code` is absent on some hand-written rejections.",
+        "required": [
+          "success",
+          "error"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          },
+          "code": {
+            "type": "string",
+            "description": "Machine-readable error code, e.g. BAD_REQUEST, NOT_FOUND, SCRAPE_ALL_ENGINES_FAILED."
+          },
+          "error": {
+            "type": "string"
+          },
+          "details": {
+            "description": "Per-field zod issues on 400 BAD_REQUEST validation failures."
+          },
+          "replacement": {
+            "type": "string"
+          },
+          "documentation_url": {
+            "type": "string"
+          },
+          "retry_after_seconds": {
+            "type": "integer"
+          },
+          "jobId": {
+            "type": "string"
+          }
+        }
+      },
+      "SimpleError": {
+        "type": "object",
+        "description": "Bare `{error}` body returned by the cancel endpoints and some legacy rejections.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "DocumentMetadata": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "keywords": {
+            "type": "string"
+          },
+          "robots": {
+            "type": "string"
+          },
+          "ogTitle": {
+            "type": "string"
+          },
+          "ogDescription": {
+            "type": "string"
+          },
+          "ogUrl": {
+            "type": "string"
+          },
+          "ogImage": {
+            "type": "string"
+          },
+          "ogAudio": {
+            "type": "string"
+          },
+          "ogDeterminer": {
+            "type": "string"
+          },
+          "ogLocale": {
+            "type": "string"
+          },
+          "ogLocaleAlternate": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ogSiteName": {
+            "type": "string"
+          },
+          "ogVideo": {
+            "type": "string"
+          },
+          "favicon": {
+            "type": "string"
+          },
+          "dcTermsCreated": {
+            "type": "string"
+          },
+          "dcDateCreated": {
+            "type": "string"
+          },
+          "dcDate": {
+            "type": "string"
+          },
+          "dcTermsType": {
+            "type": "string"
+          },
+          "dcType": {
+            "type": "string"
+          },
+          "dcTermsAudience": {
+            "type": "string"
+          },
+          "dcTermsSubject": {
+            "type": "string"
+          },
+          "dcSubject": {
+            "type": "string"
+          },
+          "dcDescription": {
+            "type": "string"
+          },
+          "dcTermsKeywords": {
+            "type": "string"
+          },
+          "modifiedTime": {
+            "type": "string"
+          },
+          "publishedTime": {
+            "type": "string"
+          },
+          "articleTag": {
+            "type": "string"
+          },
+          "articleSection": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "sourceURL": {
+            "type": "string"
+          },
+          "statusCode": {
+            "type": "integer"
+          },
+          "scrapeId": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "numPages": {
+            "type": "integer"
+          },
+          "totalPages": {
+            "type": "integer"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "proxyUsed": {
+            "type": "string",
+            "enum": [
+              "basic",
+              "stealth"
+            ]
+          },
+          "cacheState": {
+            "type": "string",
+            "enum": [
+              "hit",
+              "miss"
+            ]
+          },
+          "cachedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "creditsUsed": {
+            "type": "number"
+          },
+          "postprocessorsUsed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "indexId": {
+            "type": "string"
+          },
+          "concurrencyLimited": {
+            "type": "boolean"
+          },
+          "concurrencyQueueDurationMs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "statusCode"
+        ]
+      },
+      "Document": {
+        "type": "object",
+        "description": "A scraped/parsed page. Which content fields are present depends on the requested formats.",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "html": {
+            "type": "string"
+          },
+          "rawHtml": {
+            "type": "string"
+          },
+          "rawBase64": {
+            "type": "string"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "screenshot": {
+            "type": "string",
+            "format": "uri"
+          },
+          "extract": {
+            "description": "Extracted JSON (json format)."
+          },
+          "json": {
+            "description": "Extracted JSON (json format)."
+          },
+          "summary": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "warning": {
+            "type": "string"
+          },
+          "attributes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "selector": {
+                  "type": "string"
+                },
+                "attribute": {
+                  "type": "string"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "actions": {
+            "type": "object",
+            "properties": {
+              "screenshots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "scrapes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "html": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "javascriptReturns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "value": {}
+                  }
+                }
+              },
+              "pdfs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/DocumentMetadata"
+          },
+          "serpResults": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "Formats": {
+        "type": "array",
+        "description": "Output formats. Each item is a format name string or a format object.",
+        "default": [
+          "markdown"
+        ],
+        "items": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "markdown",
+                "html",
+                "rawHtml",
+                "rawBase64",
+                "links",
+                "images",
+                "summary",
+                "json",
+                "screenshot",
+                "attributes",
+                "question",
+                "query"
+              ],
+              "description": "Format name; equivalent to {\"type\": <name>}."
+            },
+            {
+              "title": "Markdown",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "markdown"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "HTML",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "html"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Raw HTML",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "rawHtml"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Raw Base64",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "rawBase64"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "description": "Base64-encoded raw page bytes. Cannot be combined with other formats."
+            },
+            {
+              "title": "Links",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "links"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Images",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "images"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Summary",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "summary"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "JSON",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "json"
+                  ]
+                },
+                "schema": {
+                  "type": "object",
+                  "description": "JSON Schema the extracted output must conform to (OpenAI strict-schema rules apply)."
+                },
+                "prompt": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "description": "Prompt used to extract the JSON output."
+                },
+                "checkPromptInjection": {
+                  "type": "boolean",
+                  "deprecated": true,
+                  "description": "Deprecated: merged into the top-level checkPromptInjection option."
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Screenshot",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "screenshot"
+                  ]
+                },
+                "fullPage": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "quality": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "viewport": {
+                  "type": "object",
+                  "properties": {
+                    "width": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 7680
+                    },
+                    "height": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 4320
+                    }
+                  },
+                  "required": [
+                    "width",
+                    "height"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Attributes",
+              "type": "object",
+              "description": "Extract attribute values from elements matching CSS selectors; returned in the document `attributes` field.",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "attributes"
+                  ]
+                },
+                "selectors": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "selector": {
+                        "type": "string"
+                      },
+                      "attribute": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "selector",
+                      "attribute"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "selectors"
+              ]
+            },
+            {
+              "title": "Question",
+              "type": "object",
+              "description": "Ask a natural-language question about the page; the answer is returned in the document `answer` field.",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "question"
+                  ]
+                },
+                "question": {
+                  "type": "string",
+                  "maxLength": 10000
+                }
+              },
+              "required": [
+                "type",
+                "question"
+              ]
+            },
+            {
+              "title": "Query (deprecated)",
+              "type": "object",
+              "deprecated": true,
+              "description": "Deprecated: use the question format instead.",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "query"
+                  ]
+                },
+                "prompt": {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "freeform",
+                    "directQuote"
+                  ],
+                  "default": "freeform"
+                }
+              },
+              "required": [
+                "type",
+                "prompt"
+              ]
+            }
+          ]
+        }
+      },
+      "SearchFormats": {
+        "type": "array",
+        "description": "Output formats for scraped search results (rawBase64 and attributes are not accepted here).",
+        "default": [],
+        "items": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "markdown",
+                "html",
+                "rawHtml",
+                "links",
+                "images",
+                "summary",
+                "json",
+                "question",
+                "query",
+                "screenshot"
+              ],
+              "description": "Format name; equivalent to {\"type\": <name>}."
+            },
+            {
+              "title": "Markdown",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "markdown"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "HTML",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "html"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Raw HTML",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "rawHtml"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Links",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "links"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Images",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "images"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Summary",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "summary"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "JSON",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "json"
+                  ]
+                },
+                "schema": {
+                  "type": "object",
+                  "description": "JSON Schema the extracted output must conform to (OpenAI strict-schema rules apply)."
+                },
+                "prompt": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "description": "Prompt used to extract the JSON output."
+                },
+                "checkPromptInjection": {
+                  "type": "boolean",
+                  "deprecated": true,
+                  "description": "Deprecated: merged into the top-level checkPromptInjection option."
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Screenshot",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "screenshot"
+                  ]
+                },
+                "fullPage": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "quality": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "viewport": {
+                  "type": "object",
+                  "properties": {
+                    "width": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 7680
+                    },
+                    "height": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 4320
+                    }
+                  },
+                  "required": [
+                    "width",
+                    "height"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Question",
+              "type": "object",
+              "description": "Ask a natural-language question about the page; the answer is returned in the document `answer` field.",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "question"
+                  ]
+                },
+                "question": {
+                  "type": "string",
+                  "maxLength": 10000
+                }
+              },
+              "required": [
+                "type",
+                "question"
+              ]
+            },
+            {
+              "title": "Query (deprecated)",
+              "type": "object",
+              "deprecated": true,
+              "description": "Deprecated: use the question format instead.",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "query"
+                  ]
+                },
+                "prompt": {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "freeform",
+                    "directQuote"
+                  ],
+                  "default": "freeform"
+                }
+              },
+              "required": [
+                "type",
+                "prompt"
+              ]
+            }
+          ]
+        }
+      },
+      "ParseFormats": {
+        "type": "array",
+        "description": "Output formats for parse uploads (rawBase64 and screenshot are not accepted).",
+        "default": [
+          "markdown"
+        ],
+        "items": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "markdown",
+                "html",
+                "rawHtml",
+                "links",
+                "images",
+                "summary",
+                "json",
+                "attributes",
+                "question",
+                "query"
+              ],
+              "description": "Format name; equivalent to {\"type\": <name>}."
+            },
+            {
+              "title": "Markdown",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "markdown"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "HTML",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "html"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Raw HTML",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "rawHtml"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Links",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "links"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Images",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "images"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Summary",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "summary"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "JSON",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "json"
+                  ]
+                },
+                "schema": {
+                  "type": "object",
+                  "description": "JSON Schema the extracted output must conform to (OpenAI strict-schema rules apply)."
+                },
+                "prompt": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "description": "Prompt used to extract the JSON output."
+                },
+                "checkPromptInjection": {
+                  "type": "boolean",
+                  "deprecated": true,
+                  "description": "Deprecated: merged into the top-level checkPromptInjection option."
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "title": "Attributes",
+              "type": "object",
+              "description": "Extract attribute values from elements matching CSS selectors; returned in the document `attributes` field.",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "attributes"
+                  ]
+                },
+                "selectors": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "selector": {
+                        "type": "string"
+                      },
+                      "attribute": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "selector",
+                      "attribute"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "selectors"
+              ]
+            },
+            {
+              "title": "Question",
+              "type": "object",
+              "description": "Ask a natural-language question about the page; the answer is returned in the document `answer` field.",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "question"
+                  ]
+                },
+                "question": {
+                  "type": "string",
+                  "maxLength": 10000
+                }
+              },
+              "required": [
+                "type",
+                "question"
+              ]
+            },
+            {
+              "title": "Query (deprecated)",
+              "type": "object",
+              "deprecated": true,
+              "description": "Deprecated: use the question format instead.",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "query"
+                  ]
+                },
+                "prompt": {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "freeform",
+                    "directQuote"
+                  ],
+                  "default": "freeform"
+                }
+              },
+              "required": [
+                "type",
+                "prompt"
+              ]
+            }
+          ]
+        }
+      },
+      "Webhook": {
+        "description": "Webhook to call as the job progresses. A plain URL string is also accepted.",
+        "oneOf": [
+          {
+            "type": "string",
+            "format": "uri"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "format": "uri"
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Extra headers (x-firecrawl-signature is reserved)."
+              },
+              "metadata": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "completed",
+                    "failed",
+                    "page",
+                    "started"
+                  ]
+                },
+                "default": [
+                  "completed",
+                  "failed",
+                  "page",
+                  "started"
+                ]
+              }
+            },
+            "required": [
+              "url"
+            ]
+          }
+        ]
+      },
+      "Location": {
+        "type": "object",
+        "description": "Proxy location settings. Country defaults to `us-generic` when omitted.",
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "ISO 3166-1 alpha-2 country code (case-insensitive)."
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ScrapeOptionFields": {
+        "type": "object",
+        "properties": {
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Headers to send with the request (cookies, user-agent, ...)."
+          },
+          "includeTags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only include content inside these tags/CSS selectors."
+          },
+          "excludeTags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Exclude content inside these tags/CSS selectors."
+          },
+          "onlyMainContent": {
+            "type": "boolean",
+            "default": true,
+            "description": "Return only the main content (no nav/footer/headers)."
+          },
+          "onlyCleanContent": {
+            "type": "boolean",
+            "default": false,
+            "description": "Beta: extra LLM pass that strips residual boilerplate from the markdown."
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1000,
+            "description": "Request timeout in milliseconds (minimum 1000)."
+          },
+          "waitFor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 0,
+            "description": "Delay in milliseconds before fetching content."
+          },
+          "mobile": {
+            "type": "boolean",
+            "default": false
+          },
+          "parsers": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "pdf"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "pdf"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "fast",
+                        "auto"
+                      ]
+                    },
+                    "maxPages": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10000
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                }
+              ]
+            },
+            "default": [
+              "pdf"
+            ],
+            "description": "File parser configuration (PDF mode / max pages)."
+          },
+          "actions": {
+            "type": "array",
+            "description": "Browser actions run before the content is captured (max 50; waitFor plus wait actions must total at most 60s).",
+            "items": {
+              "oneOf": [
+                {
+                  "title": "Wait",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "wait"
+                      ]
+                    },
+                    "milliseconds": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "selector": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "description": "Wait for a fixed number of milliseconds or for a selector to appear (exactly one of the two)."
+                },
+                {
+                  "title": "Click",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "click"
+                      ]
+                    },
+                    "selector": {
+                      "type": "string"
+                    },
+                    "all": {
+                      "type": "boolean",
+                      "default": false
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "selector"
+                  ]
+                },
+                {
+                  "title": "Screenshot",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "screenshot"
+                      ]
+                    },
+                    "fullPage": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "quality": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    },
+                    "viewport": {
+                      "type": "object",
+                      "properties": {
+                        "width": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 7680
+                        },
+                        "height": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4320
+                        }
+                      },
+                      "required": [
+                        "width",
+                        "height"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                },
+                {
+                  "title": "Write",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "write"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "text"
+                  ]
+                },
+                {
+                  "title": "Press",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "press"
+                      ]
+                    },
+                    "key": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "key"
+                  ]
+                },
+                {
+                  "title": "Scroll",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "scroll"
+                      ]
+                    },
+                    "direction": {
+                      "type": "string",
+                      "enum": [
+                        "up",
+                        "down"
+                      ],
+                      "default": "down"
+                    },
+                    "selector": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                },
+                {
+                  "title": "Scrape",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "scrape"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                },
+                {
+                  "title": "Execute JavaScript",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "executeJavascript"
+                      ]
+                    },
+                    "script": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "script"
+                  ]
+                },
+                {
+                  "title": "PDF",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "pdf"
+                      ]
+                    },
+                    "landscape": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "scale": {
+                      "type": "number",
+                      "default": 1
+                    },
+                    "format": {
+                      "type": "string",
+                      "enum": [
+                        "A0",
+                        "A1",
+                        "A2",
+                        "A3",
+                        "A4",
+                        "A5",
+                        "A6",
+                        "Letter",
+                        "Legal",
+                        "Tabloid",
+                        "Ledger"
+                      ],
+                      "default": "Letter"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                }
+              ]
+            }
+          },
+          "location": {
+            "type": "object",
+            "description": "Proxy location settings. Country defaults to `us-generic` when omitted.",
+            "properties": {
+              "country": {
+                "type": "string",
+                "description": "ISO 3166-1 alpha-2 country code (case-insensitive)."
+              },
+              "languages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "skipTlsVerification": {
+            "type": "boolean",
+            "default": false
+          },
+          "removeBase64Images": {
+            "type": "boolean",
+            "default": true,
+            "description": "Strip inline base64 image data from the markdown."
+          },
+          "fastMode": {
+            "type": "boolean",
+            "default": false,
+            "description": "Beta: faster, lower-fidelity fetch."
+          },
+          "blockAds": {
+            "type": "boolean",
+            "default": true
+          },
+          "proxy": {
+            "type": "string",
+            "enum": [
+              "basic",
+              "auto"
+            ],
+            "default": "auto"
+          },
+          "checkPromptInjection": {
+            "type": "boolean",
+            "default": false,
+            "description": "Scan page content for prompt injection before LLM-backed formats. Not supported with the rawBase64 format."
+          },
+          "useMock": {
+            "type": "string",
+            "description": "Testing hook: serve a recorded mock instead of fetching the target. Leave unset in normal use."
+          }
+        }
+      },
+      "ScrapeOptions": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ScrapeOptionFields"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "formats": {
+                "$ref": "#/components/schemas/Formats"
+              }
+            }
+          }
+        ]
+      },
+      "SearchScrapeOptions": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ScrapeOptionFields"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "formats": {
+                "$ref": "#/components/schemas/SearchFormats"
+              }
+            }
+          }
+        ]
+      },
+      "ScrapeRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ScrapeOptions"
+          },
+          {
+            "type": "object",
+            "required": [
+              "url"
+            ],
+            "properties": {
+              "url": {
+                "type": "string",
+                "format": "uri",
+                "description": "The URL to scrape. `http://` is prepended when no protocol is given."
+              },
+              "zeroDataRetention": {
+                "type": "boolean"
+              },
+              "origin": {
+                "type": "string",
+                "description": "Internal attribution tag for the request origin. Defaults to `api`; callers normally leave it unset."
+              },
+              "integration": {
+                "type": "string",
+                "description": "Attribution tag naming the client integration (e.g. `cli`, `n8n`, `zapier`). Values prefixed with `_` are also accepted."
+              }
+            }
+          }
+        ]
+      },
+      "BatchScrapeRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ScrapeOptions"
+          },
+          {
+            "type": "object",
+            "required": [
+              "urls"
+            ],
+            "properties": {
+              "urls": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "webhook": {
+                "$ref": "#/components/schemas/Webhook"
+              },
+              "appendToId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Append these URLs to an existing batch scrape job."
+              },
+              "ignoreInvalidURLs": {
+                "type": "boolean",
+                "default": true
+              },
+              "maxConcurrency": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "zeroDataRetention": {
+                "type": "boolean"
+              },
+              "origin": {
+                "type": "string",
+                "description": "Internal attribution tag for the request origin. Defaults to `api`; callers normally leave it unset."
+              },
+              "integration": {
+                "type": "string",
+                "description": "Attribution tag naming the client integration (e.g. `cli`, `n8n`, `zapier`). Values prefixed with `_` are also accepted."
+              }
+            }
+          }
+        ]
+      },
+      "CrawlOptions": {
+        "type": "object",
+        "properties": {
+          "includePaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "URL pathname regex patterns that include matching URLs in the crawl."
+          },
+          "excludePaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "URL pathname regex patterns that exclude matching URLs from the crawl."
+          },
+          "maxDiscoveryDepth": {
+            "type": "number",
+            "description": "Maximum discovery depth to crawl."
+          },
+          "limit": {
+            "type": "number",
+            "default": 10000,
+            "description": "Maximum number of pages to crawl."
+          },
+          "crawlEntireDomain": {
+            "type": "boolean",
+            "default": false,
+            "description": "Follow internal links to sibling/parent URLs, not just children."
+          },
+          "allowExternalLinks": {
+            "type": "boolean",
+            "default": false
+          },
+          "allowSubdomains": {
+            "type": "boolean",
+            "default": false
+          },
+          "ignoreRobotsTxt": {
+            "type": "boolean",
+            "default": false
+          },
+          "robotsUserAgent": {
+            "type": "string"
+          },
+          "sitemap": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "include",
+              "only"
+            ],
+            "default": "include"
+          },
+          "deduplicateSimilarURLs": {
+            "type": "boolean",
+            "default": true
+          },
+          "ignoreQueryParameters": {
+            "type": "boolean",
+            "default": false
+          },
+          "regexOnFullURL": {
+            "type": "boolean",
+            "default": false
+          },
+          "delay": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 60,
+            "description": "Delay in seconds between scrapes (max 60)."
+          }
+        }
+      },
+      "CrawlRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CrawlOptions"
+          },
+          {
+            "type": "object",
+            "required": [
+              "url"
+            ],
+            "properties": {
+              "url": {
+                "type": "string",
+                "format": "uri",
+                "description": "The base URL to start crawling from."
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 10000,
+                "description": "Natural-language description of what to crawl; generates the crawler options."
+              },
+              "scrapeOptions": {
+                "$ref": "#/components/schemas/ScrapeOptions"
+              },
+              "webhook": {
+                "$ref": "#/components/schemas/Webhook"
+              },
+              "maxConcurrency": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "zeroDataRetention": {
+                "type": "boolean"
+              },
+              "origin": {
+                "type": "string",
+                "description": "Internal attribution tag for the request origin. Defaults to `api`; callers normally leave it unset."
+              },
+              "integration": {
+                "type": "string",
+                "description": "Attribution tag naming the client integration (e.g. `cli`, `n8n`, `zapier`). Values prefixed with `_` are also accepted."
+              }
+            }
+          }
+        ]
+      },
+      "MapRequest": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "search": {
+            "type": "string",
+            "description": "Order results by relevance to this query."
+          },
+          "includePaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "excludePaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "maxDiscoveryDepth": {
+            "type": "number"
+          },
+          "crawlEntireDomain": {
+            "type": "boolean",
+            "default": false
+          },
+          "allowExternalLinks": {
+            "type": "boolean",
+            "default": false
+          },
+          "allowSubdomains": {
+            "type": "boolean",
+            "default": false
+          },
+          "includeSubdomains": {
+            "type": "boolean",
+            "default": true
+          },
+          "ignoreRobotsTxt": {
+            "type": "boolean",
+            "default": false
+          },
+          "robotsUserAgent": {
+            "type": "string"
+          },
+          "sitemap": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "include",
+              "only"
+            ],
+            "default": "include"
+          },
+          "deduplicateSimilarURLs": {
+            "type": "boolean",
+            "default": true
+          },
+          "ignoreQueryParameters": {
+            "type": "boolean",
+            "default": true
+          },
+          "regexOnFullURL": {
+            "type": "boolean",
+            "default": false
+          },
+          "delay": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 60
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "default": 5000
+          },
+          "timeout": {
+            "type": "number",
+            "minimum": 1
+          },
+          "filterByPath": {
+            "type": "boolean",
+            "default": true
+          },
+          "location": {
+            "$ref": "#/components/schemas/Location"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "useMock": {
+            "type": "string",
+            "description": "Testing hook: serve a recorded mock instead of fetching the target. Leave unset in normal use."
+          },
+          "origin": {
+            "type": "string",
+            "description": "Internal attribution tag for the request origin. Defaults to `api`; callers normally leave it unset."
+          },
+          "integration": {
+            "type": "string",
+            "description": "Attribution tag naming the client integration (e.g. `cli`, `n8n`, `zapier`). Values prefixed with `_` are also accepted."
+          }
+        }
+      },
+      "SearchSource": {
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "web",
+              "images",
+              "news"
+            ]
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "web"
+                ]
+              },
+              "tbs": {
+                "type": "string"
+              },
+              "filter": {
+                "type": "string"
+              },
+              "lang": {
+                "type": "string"
+              },
+              "country": {
+                "type": "string"
+              },
+              "location": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "images"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "news"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "SearchCategory": {
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "pdf"
+            ]
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "pdf"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "SearchRequest": {
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The search query."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 10,
+            "description": "Maximum number of results per source type."
+          },
+          "tbs": {
+            "type": "string",
+            "description": "Time-based search filter, e.g. qdr:d."
+          },
+          "filter": {
+            "type": "string"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchSource"
+            },
+            "default": [
+              "web"
+            ]
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchCategory"
+            }
+          },
+          "includeDomains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "excludeDomains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Cannot be combined with includeDomains."
+          },
+          "lang": {
+            "type": "string",
+            "default": "en"
+          },
+          "safe": {
+            "type": "boolean"
+          },
+          "country": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 60000,
+            "description": "Timeout in milliseconds."
+          },
+          "ignoreInvalidURLs": {
+            "type": "boolean",
+            "default": false
+          },
+          "asyncScraping": {
+            "type": "boolean",
+            "default": false,
+            "description": "Return scrape job ids instead of waiting for scraped content."
+          },
+          "scrapeOptions": {
+            "$ref": "#/components/schemas/SearchScrapeOptions"
+          },
+          "origin": {
+            "type": "string",
+            "description": "Internal attribution tag for the request origin. Defaults to `api`; callers normally leave it unset."
+          },
+          "integration": {
+            "type": "string",
+            "description": "Attribution tag naming the client integration (e.g. `cli`, `n8n`, `zapier`). Values prefixed with `_` are also accepted."
+          }
+        }
+      },
+      "ParseOptions": {
+        "type": "object",
+        "description": "Parse uploads run without a browser: `actions`, `waitFor`, `mobile`, `location`, the `screenshot` and `rawBase64` formats are rejected with 400 PARSE_UNSUPPORTED_OPTIONS.",
+        "properties": {
+          "formats": {
+            "$ref": "#/components/schemas/ParseFormats"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "includeTags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "excludeTags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "onlyMainContent": {
+            "type": "boolean",
+            "default": true
+          },
+          "onlyCleanContent": {
+            "type": "boolean",
+            "default": false
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1000
+          },
+          "parsers": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "pdf"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "pdf"
+                      ]
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "fast",
+                        "auto"
+                      ]
+                    },
+                    "maxPages": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 10000
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                }
+              ]
+            },
+            "default": [
+              "pdf"
+            ]
+          },
+          "skipTlsVerification": {
+            "type": "boolean",
+            "default": false
+          },
+          "removeBase64Images": {
+            "type": "boolean",
+            "default": true
+          },
+          "fastMode": {
+            "type": "boolean",
+            "default": false
+          },
+          "blockAds": {
+            "type": "boolean",
+            "default": true
+          },
+          "proxy": {
+            "type": "string",
+            "enum": [
+              "basic",
+              "auto"
+            ],
+            "default": "auto"
+          },
+          "checkPromptInjection": {
+            "type": "boolean",
+            "default": false
+          },
+          "useMock": {
+            "type": "string",
+            "description": "Testing hook: serve a recorded mock instead of fetching the target. Leave unset in normal use."
+          },
+          "zeroDataRetention": {
+            "type": "boolean"
+          },
+          "origin": {
+            "type": "string",
+            "description": "Internal attribution tag for the request origin. Defaults to `api`; callers normally leave it unset."
+          },
+          "integration": {
+            "type": "string",
+            "description": "Attribution tag naming the client integration (e.g. `cli`, `n8n`, `zapier`). Values prefixed with `_` are also accepted."
+          }
+        }
+      },
+      "ParseUploadUrlRequest": {
+        "type": "object",
+        "required": [
+          "filename"
+        ],
+        "properties": {
+          "filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "contentType": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "declaredSizeBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 52428800
+          }
+        }
+      },
+      "CrawlParamsPreviewRequest": {
+        "type": "object",
+        "required": [
+          "url",
+          "prompt"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "zeroDataRetention": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ScrapeResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/Document"
+          },
+          "scrape_id": {
+            "type": "string"
+          },
+          "warning": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "ParseResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/Document"
+          },
+          "warning": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "ScrapeStatusResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/Document"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ]
+      },
+      "CrawlResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "id",
+          "url"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Status URL for the crawl."
+          },
+          "promptGeneratedOptions": {
+            "type": "object",
+            "description": "Crawler options generated from the prompt (prompt requests only)."
+          },
+          "finalCrawlerOptions": {
+            "type": "object",
+            "description": "Effective crawler options (prompt requests only)."
+          }
+        }
+      },
+      "BatchScrapeResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "id",
+          "url"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Status URL for the batch scrape."
+          },
+          "invalidURLs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Invalid URLs that were skipped (ignoreInvalidURLs only)."
+          }
+        }
+      },
+      "CrawlStatusResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "status",
+          "completed",
+          "total",
+          "creditsUsed",
+          "expiresAt",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scraping",
+              "completed",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "completed": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "creditsUsed": {
+            "type": "number"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "duration": {
+            "type": "number",
+            "description": "Seconds elapsed."
+          },
+          "next": {
+            "type": "string",
+            "description": "URL of the next page of results (paginate with skip/limit)."
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Document"
+            }
+          },
+          "warning": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string",
+            "description": "Set when success is false."
+          }
+        }
+      },
+      "CrawlErrorsResponse": {
+        "type": "object",
+        "required": [
+          "errors",
+          "robotsBlocked"
+        ],
+        "properties": {
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "timestamp": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                },
+                "requiresAction": {
+                  "type": "object",
+                  "description": "Action the caller can take to unblock the URL."
+                }
+              }
+            }
+          },
+          "robotsBlocked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CrawlCancelResponse": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "cancelled"
+            ]
+          }
+        }
+      },
+      "OngoingCrawlsResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "crawls"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "crawls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "teamId",
+                "url",
+                "created_at",
+                "options"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "teamId": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "options": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CrawlOptions"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "scrapeOptions": {
+                          "type": "object"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "MapDocument": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "MapResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "id",
+          "links"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapDocument"
+            }
+          },
+          "warning": {
+            "type": "string"
+          }
+        }
+      },
+      "WebSearchResult": {
+        "type": "object",
+        "required": [
+          "url",
+          "title",
+          "description"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "category": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "html": {
+            "type": "string"
+          },
+          "rawHtml": {
+            "type": "string"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "screenshot": {
+            "type": "string"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/DocumentMetadata"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "highlights": {
+            "type": "string"
+          }
+        }
+      },
+      "ImageSearchResult": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "imageUrl": {
+            "type": "string"
+          },
+          "imageWidth": {
+            "type": "integer"
+          },
+          "imageHeight": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "highlights": {
+            "type": "string"
+          }
+        }
+      },
+      "NewsSearchResult": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "snippet": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "imageUrl": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "category": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "html": {
+            "type": "string"
+          },
+          "rawHtml": {
+            "type": "string"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "screenshot": {
+            "type": "string"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/DocumentMetadata"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "highlights": {
+            "type": "string"
+          }
+        }
+      },
+      "SkillCard": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "official",
+              "provider"
+            ]
+          },
+          "provider": {
+            "type": "string"
+          },
+          "similarity": {
+            "type": "number"
+          }
+        }
+      },
+      "SearchV2Response": {
+        "type": "object",
+        "properties": {
+          "web": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebSearchResult"
+            }
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImageSearchResult"
+            }
+          },
+          "news": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewsSearchResult"
+            }
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Provider tool contracts discovered for the result domains."
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillCard"
+            }
+          }
+        }
+      },
+      "SearchResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "id",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/SearchV2Response"
+          },
+          "creditsUsed": {
+            "type": "number"
+          },
+          "warning": {
+            "type": "string"
+          },
+          "scrapeIds": {
+            "type": "object",
+            "properties": {
+              "web": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "news": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "images": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ParseUploadUrlResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "uploadUrl",
+              "uploadRef",
+              "method",
+              "headers",
+              "expiresAt",
+              "maxSizeBytes"
+            ],
+            "properties": {
+              "uploadUrl": {
+                "type": "string",
+                "format": "uri"
+              },
+              "uploadRef": {
+                "type": "string",
+                "description": "Opaque reference to pass to POST /parse as `uploadRef`."
+              },
+              "method": {
+                "type": "string"
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "fields": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "maxSizeBytes": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "ParseUploadResponse": {
+        "type": "object",
+        "required": [
+          "success"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        }
+      },
+      "ParseFormat": {
+        "type": "object",
+        "required": [
+          "format",
+          "kind",
+          "extensions",
+          "mimeTypes",
+          "available"
+        ],
+        "properties": {
+          "format": {
+            "type": "string",
+            "description": "Format name without the leading dot, e.g. `pdf`."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "document",
+              "image"
+            ]
+          },
+          "extensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mimeTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "available": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ParseFormatsResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "formats"
+            ],
+            "properties": {
+              "formats": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ParseFormat"
+                }
+              }
+            }
+          }
+        }
+      },
+      "QueueStatusResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "jobsInQueue",
+          "activeJobsInQueue",
+          "waitingJobsInQueue",
+          "maxConcurrency",
+          "mostRecentSuccess"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "jobsInQueue": {
+            "type": "integer"
+          },
+          "activeJobsInQueue": {
+            "type": "integer"
+          },
+          "waitingJobsInQueue": {
+            "type": "integer"
+          },
+          "maxConcurrency": {
+            "type": "integer",
+            "nullable": true
+          },
+          "mostRecentSuccess": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "ConcurrencyCheckResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "concurrency",
+          "maxConcurrency"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "concurrency": {
+            "type": "integer"
+          },
+          "maxConcurrency": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "CrawlParamsPreviewData": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "includePaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "excludePaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "maxDepth": {
+            "type": "number"
+          },
+          "maxDiscoveryDepth": {
+            "type": "number"
+          },
+          "crawlEntireDomain": {
+            "type": "boolean"
+          },
+          "allowExternalLinks": {
+            "type": "boolean"
+          },
+          "allowSubdomains": {
+            "type": "boolean"
+          },
+          "sitemap": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "include",
+              "only"
+            ]
+          },
+          "ignoreQueryParameters": {
+            "type": "boolean"
+          },
+          "deduplicateSimilarURLs": {
+            "type": "boolean"
+          },
+          "regexOnFullURL": {
+            "type": "boolean"
+          },
+          "delay": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          }
+        }
+      },
+      "CrawlParamsPreviewResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "data"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "data": {
+            "$ref": "#/components/schemas/CrawlParamsPreviewData"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Added by the deprecation middleware; contains the deprecation notice."
+          },
+          "replacement": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid request: malformed body, failed zod validation, invalid job id, missing file, unsupported upload type, or an option the operation does not support.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The request is not allowed (restricted country/options or another team's job).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The job or resource was not found, or the feature is disabled on this instance.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "The resource is in a state that cannot accept the request (e.g. idempotency key already used, crawl already completed).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "Rate limited or the queue for this team is full.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "InternalServerError": {
+        "description": "Unexpected server error. `error` carries the message; check the server logs.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "ServiceUnavailable": {
+        "description": "A feature required by the request is not configured on this instance.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "API key as `Authorization: Bearer <key>`. The default self-hosted service (openAuth) admits every request without a key; deployments that install an auth module require it."
+      }
+    }
+  }
+}
